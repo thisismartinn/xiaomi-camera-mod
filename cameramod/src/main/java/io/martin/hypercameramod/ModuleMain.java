@@ -142,6 +142,7 @@ public class ModuleMain extends XposedModule {
         installModeListHook(loader);
         installNameStyleHook(loader);
         installStylizationHook();
+        installOriginalSupportHook(loader);
         installLegendHook(loader);
         installStyleHook(loader);
         installPortraitEvHook(stage, loader);
