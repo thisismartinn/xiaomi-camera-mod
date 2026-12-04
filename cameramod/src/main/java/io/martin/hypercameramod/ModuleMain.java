@@ -104,6 +104,7 @@ public class ModuleMain extends XposedModule {
     private volatile boolean modeListHooked;
     private volatile boolean nameStyleHooked;
     private volatile boolean stylizationHooked;
+    private volatile boolean originalSupportHooked;
     private volatile boolean legendHooked;
     private volatile boolean assetsHooked;
     private volatile boolean styleHooked;
@@ -473,6 +474,82 @@ public class ModuleMain extends XposedModule {
         } catch (Throwable t) {
             log(Log.WARN, TAG, "cannot hook CameraCharacteristics.get: " + t);
         }
+    }
+
+    // Physical rear cameras used in Pro Mode (167) may omit xiaomi.capabilities.stylizationTypeMask
+    // from their CameraCharacteristics keys, causing n9.f.F0(3) to return false without ever
+    // calling CameraCharacteristics.get(). Hooking n9.g.I2(n9.f) makes Original available on all
+    // back cameras (including Pro Mode) while leaving the front camera untouched.
+    private record OriginalSupportProfile(String name, String helperClass, String methodName,
+                                          String capClass, String charsField) {
+    }
+
+    private static final OriginalSupportProfile[] ORIGINAL_SUPPORT_PROFILES = {
+            // Camera 6.7 (HyperOS 4, Xiaomi 17 Ultra 6.7.000500.0).
+            new OriginalSupportProfile("6.7", "n9.g", "I2", "n9.f", "d"),
+    };
+
+    private void installOriginalSupportHook(ClassLoader loader) {
+        if (originalSupportHooked) {
+            return;
+        }
+        for (OriginalSupportProfile profile : ORIGINAL_SUPPORT_PROFILES) {
+            try {
+                Class<?> helper = Class.forName(profile.helperClass(), false, loader);
+                Class<?> capClass = Class.forName(profile.capClass(), false, loader);
+                Method target = helper.getDeclaredMethod(profile.methodName(), capClass);
+                if (target.getReturnType() != boolean.class
+                        || !Modifier.isStatic(target.getModifiers())) {
+                    continue;
+                }
+                Field charsField = null;
+                try {
+                    Field f = field(capClass, profile.charsField());
+                    if (CameraCharacteristics.class.isAssignableFrom(f.getType())) {
+                        charsField = f;
+                    }
+                } catch (Throwable ignored) {
+                }
+                final Field chars = charsField;
+                hook(target).intercept(chain -> {
+                    Object cap = chain.getArg(0);
+                    if (cap == null) {
+                        return chain.proceed();
+                    }
+                    Object result = chain.proceed();
+                    if (Boolean.TRUE.equals(result)) {
+                        return result;
+                    }
+                    if (isBackCamera(cap, chars)) {
+                        return Boolean.TRUE;
+                    }
+                    return result;
+                });
+                originalSupportHooked = true;
+                log(Log.INFO, TAG, "hooked " + profile.helperClass() + "." + profile.methodName()
+                        + "(" + profile.capClass() + ") [Original style on back/Pro cameras, layout "
+                        + profile.name() + "]");
+                return;
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "Original support layout " + profile.name()
+                        + " does not match: " + t);
+            }
+        }
+    }
+
+    private static boolean isBackCamera(Object cap, Field charsField) {
+        if (charsField == null) {
+            return true;
+        }
+        try {
+            Object raw = charsField.get(cap);
+            if (raw instanceof CameraCharacteristics c) {
+                Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+                return !Integer.valueOf(CameraCharacteristics.LENS_FACING_FRONT).equals(facing);
+            }
+        } catch (Throwable ignored) {
+        }
+        return true;
     }
 
     // ---- 3. Leica Essential CMOS (M10R) ---------------------------------------------------------
