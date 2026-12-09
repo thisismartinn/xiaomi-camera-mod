@@ -44,15 +44,15 @@ import io.github.libxposed.api.XposedModule;
 final class EditorFeatures {
     private static final String TAG = "HyperPaletteMod";
     // Known obfuscated holders of the Palette device allow-list across Media Editor releases:
-    //  - ht.k0: newer Media Editor (lhasa, yingtian, madrid, venice, hongkong)
-    //  - gt.a:  Media Editor 2.10.40.7 / 2.10.43.0.6 (madrid, venice, hongkong)
-    private static final String[] GATE_CLASSES = {"ht.k0", "gt.a"};
+    //  - jt.a: newer Media Editor (8 entries including madrid, venice, hongkong; string-encrypted in dex)
+    //  - gt.a: Media Editor 2.10.40.7 / 2.10.43.0.6 (madrid, venice, hongkong)
+    private static final String[] GATE_CLASSES = {"jt.a", "gt.a"};
     // Known obfuscated canvas views for Media Editor's Compare (before/after) hook.
     private static final String[] COMPARE_CLASSES = {"j50.p", "h50.q"};
     // Entries of the editor's own list; used only to tell the Palette array from the other static
     // String[] fields of the same class (they hold other devices' codenames).
     private static final String[] KNOWN = {"madrid", "venice", "hongkong"};
-    private static final int MAX_LENGTH = 8;   // the Palette array has 3..5 entries; others 2..36
+    private static final int MAX_LENGTH = 16;  // the Palette array has 3..8 entries; jt.a.a has 36
     private static final String[] VALUE_IDS = {
             "filter_param_panel_saturation_value", "filter_param_panel_tone_value"};
     private static final String WIDEST_VALUE = "100";   // the largest magnitude the pad shows
