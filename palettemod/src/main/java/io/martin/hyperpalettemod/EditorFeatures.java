@@ -47,6 +47,12 @@ final class EditorFeatures {
     //  - jt.a: newer Media Editor (8 entries including madrid, venice, hongkong; string-encrypted in dex)
     //  - gt.a: Media Editor 2.10.40.7 / 2.10.43.0.6 (madrid, venice, hongkong)
     private static final String[] GATE_CLASSES = {"jt.a", "gt.a"};
+    // On newer Media Editor builds, Palette checks `yi.p.a(jt.a.d) && !tt.a.g()`, where tt.a.g()
+    // returns true on 17 Ultra Leica Edition (nezha + ro.theme_customize), hiding the Palette pad.
+    // We only override tt.a.g() -> false immediately after yi.p.a(paletteArray) on the same thread
+    // so Leica Edition watermark / Legend features that also call tt.a.g() stay intact.
+    private static final String[] DEVICE_CHECK_CLASSES = {"yi.p"};
+    private static final String[] LEICA_BLOCK_CLASSES = {"tt.a"};
     // Known obfuscated canvas views for Media Editor's Compare (before/after) hook.
     private static final String[] COMPARE_CLASSES = {"j50.p", "h50.q"};
     // Entries of the editor's own list; used only to tell the Palette array from the other static
@@ -68,11 +74,15 @@ final class EditorFeatures {
     private final XposedModule module;
     private final Config config;
     private volatile boolean padDone;
+    private volatile boolean leicaBypassHooked;
     private volatile boolean widthHooked;
     private volatile boolean compareHooked;
     private volatile int[] valueIds;
+    private volatile String[] paletteArray;
+    private final ThreadLocal<Long> paletteCheckNs = new ThreadLocal<>();
     private final AtomicBoolean widthFailureLogged = new AtomicBoolean();
     private final AtomicBoolean compareSnapshotLogged = new AtomicBoolean();
+    private final AtomicBoolean leicaBypassLogged = new AtomicBoolean();
     private final WeakHashMap<Object, CompareState> compareStates = new WeakHashMap<>();
 
     EditorFeatures(XposedModule module, Config config) {
@@ -87,6 +97,9 @@ final class EditorFeatures {
             } catch (Throwable t) {
                 module.log(Log.WARN, TAG, stage + ": cannot open the Palette device check: " + t);
             }
+        }
+        if (config.editorPad()) {
+            installLeicaPaletteBypass(loader);
         }
         installWidthFix();
         installCompareHook(loader);
@@ -133,6 +146,7 @@ final class EditorFeatures {
             throw new NoSuchFieldException("no device array with the 18 series codenames in "
                     + Arrays.toString(GATE_CLASSES));
         }
+        paletteArray = palette;
         for (String entry : palette) {
             if (device.equalsIgnoreCase(entry)) {
                 padDone = true;
@@ -146,6 +160,64 @@ final class EditorFeatures {
         padDone = true;
         module.log(Log.INFO, TAG, stage + ": Palette device list (" + matchedClass + ") " + before
                 + " -> " + Arrays.toString(palette) + " (this phone: " + device + ")");
+    }
+
+    private void installLeicaPaletteBypass(ClassLoader loader) {
+        if (leicaBypassHooked || paletteArray == null) {
+            return;
+        }
+        try {
+            Method checkMethod = null;
+            for (String candidate : DEVICE_CHECK_CLASSES) {
+                try {
+                    Class<?> cls = Class.forName(candidate, false, loader);
+                    checkMethod = cls.getDeclaredMethod("a", String[].class);
+                    break;
+                } catch (Throwable ignored) {
+                }
+            }
+            Method leicaMethod = null;
+            for (String candidate : LEICA_BLOCK_CLASSES) {
+                try {
+                    Class<?> cls = Class.forName(candidate, false, loader);
+                    leicaMethod = cls.getDeclaredMethod("g");
+                    if (leicaMethod.getReturnType() != boolean.class) {
+                        leicaMethod = null;
+                    } else {
+                        break;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (checkMethod == null || leicaMethod == null) {
+                return;
+            }
+            module.hook(checkMethod).intercept(chain -> {
+                Object res = chain.proceed();
+                if (chain.getArg(0) == paletteArray && Boolean.TRUE.equals(res)) {
+                    paletteCheckNs.set(System.nanoTime());
+                }
+                return res;
+            });
+            module.hook(leicaMethod).intercept(chain -> {
+                Long ts = paletteCheckNs.get();
+                if (ts != null) {
+                    paletteCheckNs.remove();
+                    if ((System.nanoTime() - ts) < 5_000_000L && config.editorPad()) {
+                        if (leicaBypassLogged.compareAndSet(false, true)) {
+                            module.log(Log.INFO, TAG, "bypassed Leica Edition Palette blocklist "
+                                    + "(tt.a.g -> false for Palette gate)");
+                        }
+                        return false;
+                    }
+                }
+                return chain.proceed();
+            });
+            leicaBypassHooked = true;
+            module.log(Log.INFO, TAG, "hooked Leica Edition Palette blocklist bypass (yi.p.a + tt.a.g)");
+        } catch (Throwable t) {
+            module.log(Log.WARN, TAG, "cannot hook Leica Edition Palette bypass: " + t);
+        }
     }
 
     private static boolean containsKnown(String[] values) {
