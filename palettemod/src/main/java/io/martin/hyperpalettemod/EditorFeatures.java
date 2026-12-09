@@ -43,11 +43,16 @@ import io.github.libxposed.api.XposedModule;
 // numbers and compare mode are read dynamically.
 final class EditorFeatures {
     private static final String TAG = "HyperPaletteMod";
-    private static final String GATE_CLASS = "gt.a";
+    // Known obfuscated holders of the Palette device allow-list across Media Editor releases:
+    //  - ht.k0: newer Media Editor (lhasa, yingtian, madrid, venice, hongkong)
+    //  - gt.a:  Media Editor 2.10.40.7 / 2.10.43.0.6 (madrid, venice, hongkong)
+    private static final String[] GATE_CLASSES = {"ht.k0", "gt.a"};
+    // Known obfuscated canvas views for Media Editor's Compare (before/after) hook.
+    private static final String[] COMPARE_CLASSES = {"j50.p", "h50.q"};
     // Entries of the editor's own list; used only to tell the Palette array from the other static
     // String[] fields of the same class (they hold other devices' codenames).
     private static final String[] KNOWN = {"madrid", "venice", "hongkong"};
-    private static final int MAX_LENGTH = 8;   // the Palette array has 3 entries; the others 2..36
+    private static final int MAX_LENGTH = 8;   // the Palette array has 3..5 entries; others 2..36
     private static final String[] VALUE_IDS = {
             "filter_param_panel_saturation_value", "filter_param_panel_tone_value"};
     private static final String WIDEST_VALUE = "100";   // the largest magnitude the pad shows
@@ -95,38 +100,52 @@ final class EditorFeatures {
             module.log(Log.WARN, TAG, "Build.DEVICE is empty, nothing to add");
             return;
         }
-        Class<?> holder = Class.forName(GATE_CLASS, false, loader);
+        String matchedClass = null;
         String[] palette = null;
-        for (Field f : holder.getDeclaredFields()) {
-            if (!Modifier.isStatic(f.getModifiers()) || f.getType() != String[].class) {
+        for (String candidate : GATE_CLASSES) {
+            Class<?> holder;
+            try {
+                holder = Class.forName(candidate, false, loader);
+            } catch (ClassNotFoundException ignored) {
                 continue;
             }
-            f.setAccessible(true);
-            String[] values = (String[]) f.get(null);   // runs the class's static initialiser
-            if (values != null && values.length > 0 && values.length <= MAX_LENGTH
-                    && containsKnown(values)) {
-                if (palette != null) {
-                    throw new IllegalStateException("more than one device array in " + GATE_CLASS);
+            for (Field f : holder.getDeclaredFields()) {
+                if (!Modifier.isStatic(f.getModifiers()) || f.getType() != String[].class) {
+                    continue;
                 }
-                palette = values;
+                f.setAccessible(true);
+                String[] values = (String[]) f.get(null);   // runs the class's static initialiser
+                if (values != null && values.length > 0 && values.length <= MAX_LENGTH
+                        && containsKnown(values)) {
+                    if (palette != null) {
+                        throw new IllegalStateException("more than one device array in "
+                                + candidate);
+                    }
+                    palette = values;
+                    matchedClass = candidate;
+                }
+            }
+            if (palette != null) {
+                break;
             }
         }
         if (palette == null) {
             throw new NoSuchFieldException("no device array with the 18 series codenames in "
-                    + GATE_CLASS);
+                    + Arrays.toString(GATE_CLASSES));
         }
         for (String entry : palette) {
             if (device.equalsIgnoreCase(entry)) {
                 padDone = true;
-                module.log(Log.INFO, TAG, device + " is already in the editor's Palette device list");
+                module.log(Log.INFO, TAG, device + " is already in the editor's Palette device list ("
+                        + matchedClass + ")");
                 return;
             }
         }
         String before = Arrays.toString(palette);
         palette[0] = device;   // the array object is shared by every reader, so all checks see it
         padDone = true;
-        module.log(Log.INFO, TAG, stage + ": Palette device list " + before + " -> "
-                + Arrays.toString(palette) + " (this phone: " + device + ")");
+        module.log(Log.INFO, TAG, stage + ": Palette device list (" + matchedClass + ") " + before
+                + " -> " + Arrays.toString(palette) + " (this phone: " + device + ")");
     }
 
     private static boolean containsKnown(String[] values) {
@@ -212,16 +231,53 @@ final class EditorFeatures {
             return;
         }
         try {
-            Class<?> canvasView = Class.forName("h50.q", false, loader);
-            Class<?> originStateClass = Class.forName("a50.a", false, loader);
-            Field origBitmapField = originStateClass.getDeclaredField("a");
+            Class<?> canvasView = null;
+            Method setOriginState = null;
+            Method setImageBitmap = null;
+            Method setShowOrigin = null;
+            String matchedClass = null;
+            for (String candidate : COMPARE_CLASSES) {
+                try {
+                    Class<?> cls = Class.forName(candidate, false, loader);
+                    Method mImg = cls.getDeclaredMethod(
+                            "setImageBitmap$photoeditor_base_release", Bitmap.class);
+                    Method mShow = cls.getDeclaredMethod("setShowOrigin", boolean.class);
+                    Method mOrig = null;
+                    for (Method m : cls.getDeclaredMethods()) {
+                        if (m.getName().equals("setOriginalImageState")
+                                && m.getParameterCount() == 1) {
+                            mOrig = m;
+                            break;
+                        }
+                    }
+                    if (mOrig != null) {
+                        canvasView = cls;
+                        setOriginState = mOrig;
+                        setImageBitmap = mImg;
+                        setShowOrigin = mShow;
+                        matchedClass = candidate;
+                        break;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (canvasView == null || setOriginState == null) {
+                throw new NoSuchMethodException("setOriginalImageState/setShowOrigin in "
+                        + Arrays.toString(COMPARE_CLASSES));
+            }
+            Class<?> originStateClass = setOriginState.getParameterTypes()[0];
+            Field foundBmpField = null;
+            for (Field f : originStateClass.getDeclaredFields()) {
+                if (f.getType() == Bitmap.class) {
+                    foundBmpField = f;
+                    break;
+                }
+            }
+            if (foundBmpField == null) {
+                throw new NoSuchFieldException("Bitmap field in " + originStateClass.getName());
+            }
+            Field origBitmapField = foundBmpField;
             origBitmapField.setAccessible(true);
-
-            Method setOriginState = canvasView.getDeclaredMethod("setOriginalImageState",
-                    originStateClass);
-            Method setImageBitmap = canvasView.getDeclaredMethod(
-                    "setImageBitmap$photoeditor_base_release", Bitmap.class);
-            Method setShowOrigin = canvasView.getDeclaredMethod("setShowOrigin", boolean.class);
 
             module.hook(setOriginState).intercept(chain -> {
                 Object res = chain.proceed();
@@ -314,9 +370,9 @@ final class EditorFeatures {
             });
 
             compareHooked = true;
-            module.log(Log.INFO, TAG, "hooked Media Editor compare view (h50.q)");
+            module.log(Log.INFO, TAG, "hooked Media Editor compare view (" + matchedClass + ")");
         } catch (Throwable t) {
-            module.log(Log.WARN, TAG, "cannot hook Media Editor compare view (h50.q): " + t);
+            module.log(Log.WARN, TAG, "cannot hook Media Editor compare view: " + t);
         }
     }
 

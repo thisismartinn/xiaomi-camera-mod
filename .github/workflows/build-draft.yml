@@ -82,10 +82,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          **HyperPaletteMod 0.4.2** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+          **HyperPaletteMod 0.4.3** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
 
-          **New in 0.4.2:**
-          - Adds a **"Compare against saved look"** toggle under Media Editor settings: when enabled, holding the Compare (before/after) button in Media Editor shows the photo's initial saved Palette look instead of reverting to the unfiltered original.
+          **New in 0.4.3:**
+          - Adds support for the latest Media Editor update (`ht.k0` Palette device list and `j50.p` / `c50.a` Compare view) while keeping backwards compatibility with older builds (`gt.a` and `h50.q` / `a50.a`).
           EOF
           gh release create "draft-v${{ steps.apk.outputs.ver }}.${GITHUB_RUN_NUMBER}" "${{ steps.apk.outputs.name }}" \
             --draft --prerelease --target "$GITHUB_SHA" \
