@@ -74,6 +74,8 @@ public class ModuleMain extends XposedModule {
 
     private static final StyleProfile[] STYLE_PROFILES = {
             new StyleProfile("6.7", "s2.m", "com.android.camera.data.data.d", "o", "r"),
+            // Camera 6.7.000710.0: the badge methods are l() (chosen style) and p(String).
+            new StyleProfile("6.7.000710", "s2.m", "com.android.camera.data.data.d", "l", "p"),
     };
     private static final String STYLE_ORIGINAL = "2";
     private static final String STYLE_AUTHENTIC = "1";
@@ -292,8 +294,30 @@ public class ModuleMain extends XposedModule {
             return;
         }
         try {
-            Class<?> style = Class.forName("com.android.camera.fragment.G", false, loader);
-            Method setName = style.getDeclaredMethod("h", String.class);
+            // The Leica UI's "image name style" is com.android.camera.fragment.G up to 6.7.000500,
+            // where h(String) is a placeholder that throws. From 6.7.000710 the class is
+            // fragment.I and h(String) is implemented (it hides the name image), so nothing needs
+            // fixing there and the hook is not installed. R8 reuses the name G for an unrelated
+            // class in that build, so a G without h(String) and an ImageView is not the one.
+            Class<?> style = null;
+            Method setName = null;
+            try {
+                Class<?> candidate = Class.forName("com.android.camera.fragment.G", false, loader);
+                Method m = candidate.getDeclaredMethod("h", String.class);
+                boolean hasImage = false;
+                for (Field f : candidate.getDeclaredFields()) {
+                    hasImage |= ImageView.class.isAssignableFrom(f.getType());
+                }
+                if (hasImage) {
+                    style = candidate;
+                    setName = m;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (style == null) {
+                log(Log.INFO, TAG, "Leica UI name style: the camera handles preset names itself");
+                return;
+            }
             Field image = null;
             for (Field f : style.getDeclaredFields()) {
                 if (ImageView.class.isAssignableFrom(f.getType())) {
@@ -338,16 +362,31 @@ public class ModuleMain extends XposedModule {
             return;
         }
         try {
-            Class<?> list = Class.forName("v2.S", false, loader);
+            // The mode order class is renamed per build: v2.S up to 6.7.000500, v2.M in 6.7.000710.
+            // Its order method is the one instance method that returns int[] and takes the mode
+            // data (y(v2.T) before, w(v2.N) now), so it is found by shape, not by name.
+            Class<?> list = null;
             Method order = null;
-            for (Method m : list.getDeclaredMethods()) {
-                if (m.getName().equals("y") && m.getReturnType() == int[].class
-                        && m.getParameterCount() == 1) {
-                    order = m;
+            for (String name : new String[]{"v2.S", "v2.M"}) {
+                try {
+                    Class<?> candidate = Class.forName(name, false, loader);
+                    Method found = null;
+                    for (Method m : candidate.getDeclaredMethods()) {
+                        if (m.getReturnType() == int[].class && m.getParameterCount() == 1
+                                && !Modifier.isStatic(m.getModifiers())) {
+                            found = m;
+                        }
+                    }
+                    if (found != null && candidate.getDeclaredMethod("E", int.class) != null) {
+                        list = candidate;
+                        order = found;
+                        break;
+                    }
+                } catch (Throwable ignored) {
                 }
             }
-            if (order == null) {
-                throw new NoSuchMethodException("mode order method in " + list);
+            if (list == null || order == null) {
+                throw new NoSuchMethodException("mode order class (v2.S / v2.M)");
             }
             hook(order).intercept(chain -> {
                 Object result = chain.proceed();
@@ -488,6 +527,8 @@ public class ModuleMain extends XposedModule {
     private static final OriginalSupportProfile[] ORIGINAL_SUPPORT_PROFILES = {
             // Camera 6.7 (HyperOS 4, Xiaomi 17 Ultra 6.7.000500.0).
             new OriginalSupportProfile("6.7", "n9.g", "I2", "n9.f", "d"),
+            // Camera 6.7.000710.0: the helper is n9.f and the capability class n9.e.
+            new OriginalSupportProfile("6.7.000710", "n9.f", "I2", "n9.e", "d"),
     };
 
     private void installOriginalSupportHook(ClassLoader loader) {
@@ -776,6 +817,14 @@ public class ModuleMain extends XposedModule {
                 Class<?> item = Class.forName(profile.itemClass(), false, loader);
                 Field key = field(item, "r");
                 Field[] images = {field(item, "c"), field(item, "g"), field(item, "h")};
+                // Look up every method first, so a layout that does not fit leaves no hook behind.
+                Method getValue = list.getMethod("getComponentValue", int.class);
+                Method currentIcon = list.getDeclaredMethod(profile.currentIconMethod());
+                Method valueIcon = list.getDeclaredMethod(profile.valueIconMethod(), String.class);
+                if (currentIcon.getReturnType() != int.class
+                        || valueIcon.getReturnType() != int.class) {
+                    throw new NoSuchMethodException("badge methods of " + list.getName());
+                }
 
                 hook(getItems).intercept(chain -> {
                     Object result = chain.proceed();
@@ -808,8 +857,7 @@ public class ModuleMain extends XposedModule {
                 });
                 // The badge of the chosen style (top bar) and of a given style come from two more
                 // methods of the same component, with the same two-value mapping.
-                Method getValue = list.getMethod("getComponentValue", int.class);
-                hook(list.getDeclaredMethod(profile.currentIconMethod())).intercept(chain -> {
+                hook(currentIcon).intercept(chain -> {
                     Object result = chain.proceed();
                     try {
                         if (result instanceof Integer id && isLeicaBadge(id)
@@ -821,8 +869,7 @@ public class ModuleMain extends XposedModule {
                     }
                     return result;
                 });
-                hook(list.getDeclaredMethod(profile.valueIconMethod(), String.class))
-                        .intercept(chain -> {
+                hook(valueIcon).intercept(chain -> {
                     Object result = chain.proceed();
                     try {
                         if (result instanceof Integer id && isLeicaBadge(id)
@@ -962,12 +1009,16 @@ public class ModuleMain extends XposedModule {
     private static final PortraitEvProfile[] PORTRAIT_EV_PROFILES = {
             // Camera 6.7 (HyperOS 4, Xiaomi 17 Ultra 6.7.000500.0)
             new PortraitEvProfile("6.7", "Te.b", "d2"),
+            // Camera 6.7.000710.0 (d2 is an empty method there; the check moved to c2)
+            new PortraitEvProfile("6.7.000710", "Te.b", "c2"),
             // Camera 6.8 (Xiaomi 18 Pro 6.8.002090.2)
             new PortraitEvProfile("6.8", "Pe.b", "k2"),
     };
 
     private static final String[] VALUE_LIST_FACTORY_CLASSES = {
             "com.android.camera.fragment.settings.h",
+            // Camera 6.7.000710.0
+            "com.android.camera.fragment.settings.e",
     };
     private static final String RING_PORTRAIT_KEY = "pref_camera_handle_ring_function_mode_171";
     private static final String RING_PHOTO_KEY = "pref_camera_handle_ring_function_mode_163";

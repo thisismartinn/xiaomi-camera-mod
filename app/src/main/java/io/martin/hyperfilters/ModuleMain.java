@@ -96,6 +96,17 @@ public class ModuleMain extends XposedModule {
                     "E9.i", "c",
                     "com.android.camera.features.mode.capture.d", "M", "Y", "G",
                     "h2.a", "a", "x", "s2.t", "Ei.q", "b", "com.xiaomi.camera.effect.EffectController", "q"),
+            // Camera 6.7.000710.0 (HyperOS 4.0.9.0). The filter list, item, resource classes,
+            // registry, component and cloud data are as in 6.7.000500, but the cloud class is now
+            // Ei.r, the filter panel is fragment.l0 (Kt), the Looks table is E9.h, and the strip
+            // item's data field and sort method moved from M/Y to L/X.
+            new Profile("6.7.000710", "Ii.i0", "d",
+                    "j3.b", "b", "l", "c", "e", "d", "g", "h", "i",
+                    "Di.p", "Di.n",
+                    "com.android.camera.fragment.l0", "Kt",
+                    "E9.h", "c",
+                    "com.android.camera.features.mode.capture.d", "L", "X", "G",
+                    "h2.a", "a", "x", "s2.t", "Ei.r", "b", "com.xiaomi.camera.effect.EffectController", "q"),
             // Camera 6.8.002230.0 (HyperOS 4). imageIds is null: drawables are resolved by name.
             new Profile("6.8.002230", "xi.h0", "d",
                     "i3.b", "b", "l", "c", "e", "d", "g", "h", "i",
@@ -515,7 +526,7 @@ public class ModuleMain extends XposedModule {
         }
     }
 
-    private static final String MODULE_VERSION = "2.0.0";
+    private static final String MODULE_VERSION = "2.0.1";
 
     // Some frameworks keep the module's own log lines out of logcat (they go to the framework's
     // module log). The key lines are also printed straight to logcat, under the same tag.
@@ -694,9 +705,28 @@ public class ModuleMain extends XposedModule {
     // films out. When any films are missing after that, build it again from the local list.
     private void installComponentHook(ClassLoader loader, Resolved resolved) {
         try {
-            Class<?> cls = Class.forName("w2.P", false, loader);
-            Method build = cls.getDeclaredMethod("c", int.class, Map.class);
-            Method items = cls.getMethod("getItems");
+            // w2.P up to 6.7.000500, w2.O from 6.7.000710 (R8 renames it per build).
+            Class<?> foundClass = null;
+            Method foundBuild = null;
+            Method foundItems = null;
+            Throwable failure = null;
+            for (String name : new String[]{"w2.P", "w2.O"}) {
+                try {
+                    Class<?> candidate = Class.forName(name, false, loader);
+                    foundBuild = candidate.getDeclaredMethod("c", int.class, Map.class);
+                    foundItems = candidate.getMethod("getItems");
+                    foundClass = candidate;
+                    break;
+                } catch (Throwable t) {
+                    failure = t;
+                }
+            }
+            if (foundClass == null) {
+                throw failure != null ? failure : new ClassNotFoundException("w2.P / w2.O");
+            }
+            final Class<?> cls = foundClass;
+            final Method build = foundBuild;
+            final Method items = foundItems;
             hook(build).intercept(chain -> {
                 Object result = chain.proceed();
                 try {

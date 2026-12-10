@@ -24,7 +24,7 @@ The module does not check the camera's version number. Each feature looks for wh
 | ------- | --------------- | ------------------ |
 | Palette and Parameters | The system property `camera.feature.styleVersion`, which the camera reads to decide whether to build the full Parameters list. | None. |
 | Original colour style | The camera characteristic `xiaomi.capabilities.stylizationTypeMask`, bit 3. | None. |
-| Essential mode in the standard UI | On unless `camera.feature.essential_std` is 0. The mode order class `v2.S` and `LegendaryEnter`. | Tested: camera 6.7.000500.0. |
+| Essential mode in the standard UI | On unless `camera.feature.essential_std` is 0. The mode order class `v2.S` and `LegendaryEnter`. | Tested: camera 6.7.000500.0; layout for 6.7.000710.0 added (`v2.M`, found by shape). |
 | Portrait Mode EV & Camera Ring | `DataItemFeature` (`Te.b.d2()` on 6.7, `Pe.b.k2()` on 6.8) and `ValueListDataFactory` (`com.android.camera.fragment.settings.h`). | Tested: camera 6.7.000500.0. |
 | CMOS (M10R) | Only when `camera.feature.m10r` is 1. The Leica Essential list class, by a layout ("profile") that names it. | Tested: camera 6.7.000280.0 (HyperOS 4.0.5.0). 6.7.000070.0 already has the entry. |
 
