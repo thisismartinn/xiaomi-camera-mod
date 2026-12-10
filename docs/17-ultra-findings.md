@@ -1,6 +1,6 @@
 # Xiaomi 17 Ultra: features that cannot be enabled from the camera app
 
-Findings from camera 6.7.000280.0 on HyperOS 4.0.5.0 (Xiaomi 17 Ultra). Each is limited by the phone's camera hardware layer (HAL), not by the camera app, so a module cannot turn it on. Recheck after a firmware update.
+Findings from camera 6.7.000280.0 on HyperOS 4.0.5.0 (Xiaomi 17 Ultra), rechecked against the firmware OS4.0.9.0.XPACNXM (camera 6.7.000710.0): the HAL libraries there still name no M10R style and none of `videoOpenGate`, `getBokehCapsInfo` or `com.xiaomi.legendMode.capsInfo`, so the results below stand. Each is limited by the phone's camera hardware layer (HAL), not by the camera app, so a module cannot turn it on. Recheck after a firmware update.
 
 | Feature | Result | Evidence |
 | ------- | ------ | -------- |
@@ -12,6 +12,8 @@ Findings from camera 6.7.000280.0 on HyperOS 4.0.5.0 (Xiaomi 17 Ultra). Each is 
 Already working, nothing to enable: Log video and Master cinema mode (`videologformat`, `videologBitformat`, `cinelook`).
 
 ## How to recheck after an update
+
+In OS4.0.9.0 the camera HAL lives in the `odm` partition (`/odm/lib64/hw/camera.qcom.core.so`, `camera.qcom.so`, `com.qti.chi.override.so`, `camera.qcom.sm8850.so`); the paths under `/vendor/lib64/hw/` are symlinks to them, so the commands below read the same files.
 
 Check the HAL for a style or feature name:
 

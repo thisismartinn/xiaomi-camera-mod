@@ -33,7 +33,7 @@ The module does not check the camera's version number. It looks at the camera's 
 | ------- | ------------ | ---- | ------ |
 | 6.7 | 6.7.000280.0 | HyperOS 4 (Xiaomi 17 Ultra) | Tested: standard UI and Leica UI. |
 | 6.7.000500 | 6.7.000500.0 | HyperOS 4 | Supported: standard UI and Leica UI. |
-| 6.7.000710 | 6.7.000710.0 | HyperOS 4 (OS4.0.9.0) | Added from the decompiled layout (filter panel, Looks table, strip item and cloud class moved); not yet run on a device. |
+| 6.7.000710 | 6.7.000710.0 | HyperOS 4 (OS4.0.9.0) | Layout added in 2.0.1 from the decompiled camera: the filter panel, the Looks table, the strip item and the cloud data class moved. Compiled; not yet run on a device. |
 | 6.8.002230 | 6.8.002230.0 | HyperOS 4 | Added from static layout. |
 | 6.4 | 6.4.000430.0 | HyperOS 3 (Xiaomi 14 Ultra / 14 Pro) | Tested: standard UI filter panel (4 legacy films). |
 
@@ -67,7 +67,9 @@ Profile 6.4 works the same way in outline, on different code: the camera keeps i
 | `E9.h.c()` / `E9.h.d()` | Leica "Looks" lists: reuses/appends all 12 film filters with `FLM` tag labels. |
 | `com.android.camera.features.mode.capture.e` (the strip's reload and set-up methods) | Filter strip: moves the films to the end, keeps the rest. |
 | `com.xiaomi.camera.effect.EffectController.q` | Filter lists for categories 2, 5 and 10: reuses/adds the films. |
-| `w2.P.c(int, Map)` | Filter component: rebuilds from the local list when cloud merge drops films. |
+| `w2.P.c(int, Map)` (`w2.O` from 6.7.000710) | Filter component: rebuilds from the local list when cloud merge drops films. The module tries both names. |
+
+In the 6.7.000710 profile the targets are `Ii.i0.d()` (list), `com.android.camera.fragment.l0.Kt()` (panel), `E9.h.c()`/`E9.h.d()` (Looks), `com.android.camera.features.mode.capture.d` with the strip item's data field `L` and sort method `X` (strip), `Ei.r.b()` (cloud data) and `EffectController.q`.
 
 | Target (profile 6.4) | Purpose |
 | -------------------- | ------- |

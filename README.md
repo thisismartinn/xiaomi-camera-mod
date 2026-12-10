@@ -9,6 +9,19 @@ Two LSPosed/Vector modules (libxposed API 101-102) for the Xiaomi Camera on Hype
 
 Both are developed and tested on the Xiaomi 17 Ultra (Leica edition) with Xiaomi Camera 6.7 on HyperOS 4. They do not check the camera's version number: they look for what they need and, when it is not there, leave the camera unchanged and say so. Each module's README lists what it looks for.
 
+## Camera builds
+
+The camera is obfuscated, so class and method names change between builds. Each module carries a layout ("profile") per camera build it knows and uses the first that fits.
+
+| Camera build | HyperOS | HyperFilmFilters | HyperCameraMod |
+| ------------ | ------- | ---------------- | -------------- |
+| 6.7.000280.0 | 4.0.5.0 | Tested | Tested |
+| 6.7.000500.0 | 4.0.x | Supported | Tested |
+| 6.7.000710.0 | 4.0.9.0 (OS4.0.9.0.XPACNXM) | Layout added from the decompiled build, 2.0.1 | Layout added from the decompiled build, 1.0.14 |
+| 6.8.002230.0 | 4.0 (Xiaomi 18 Pro) | Layout added from the static code | Portrait EV only |
+
+"Layout added" means the names were found by comparing the decompiled camera with the previous build; it has been compiled but still needs a run on a phone. If a build is not known, the module leaves the camera unchanged and shows a toast once per camera version.
+
 ## Use
 
 1. Install the module you want and enable it in LSPosed or Vector. Set its scope to **Camera** only.
@@ -24,7 +37,7 @@ A Gradle project with two modules. It needs the Android SDK (compileSdk 37, buil
 ./gradlew assembleRelease
 ```
 
-or `:app:assembleRelease` / `:cameramod:assembleRelease` for one module. The release builds are signed with the debug key.
+or `:app:assembleRelease` / `:cameramod:assembleRelease` for one module. A local build is signed with the debug key. The release builds made by the GitHub workflow (`.github/workflows/build-modules.yml`) are signed with the release keystore stored in the repository's secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`); the same key signs HyperPaletteMod. Android will not update an app with a different signature, so switching between a debug-signed and a release-signed build means uninstalling first (the module's settings are lost).
 
 ## Disclaimer
 
