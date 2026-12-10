@@ -33,7 +33,7 @@ The module does not check the camera's version number. It looks at the camera's 
 | ------- | ------------ | ---- | ------ |
 | 6.7 | 6.7.000280.0 | HyperOS 4 (Xiaomi 17 Ultra) | Tested: standard UI and Leica UI. |
 | 6.7.000500 | 6.7.000500.0 | HyperOS 4 | Supported: standard UI and Leica UI. |
-| 6.7.000710 | 6.7.000710.0 | HyperOS 4 (OS4.0.9.0) | Layout added in 2.0.1 from the decompiled camera: the filter panel, the Looks table, the strip item and the cloud data class moved. Compiled; not yet run on a device. |
+| 6.7.000710 | 6.7.000710.0 | HyperOS 4 (OS4.0.9.0) | Tested in 2.0.1 on a Xiaomi 17 Ultra (OS4.0.9.0). Layout found from the decompiled camera: the filter panel, the Looks table, the strip item and the cloud data class moved. |
 | 6.8.002230 | 6.8.002230.0 | HyperOS 4 | Added from static layout. |
 | 6.4 | 6.4.000430.0 | HyperOS 3 (Xiaomi 14 Ultra / 14 Pro) | Tested: standard UI filter panel (4 legacy films). |
 

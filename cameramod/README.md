@@ -23,9 +23,9 @@ The module does not check the camera's version number. Each feature looks for wh
 | Feature | How it is found | Version dependence |
 | ------- | --------------- | ------------------ |
 | Palette and Parameters | The system property `camera.feature.styleVersion`, which the camera reads to decide whether to build the full Parameters list. | None. |
-| Original colour style | The camera characteristic `xiaomi.capabilities.stylizationTypeMask`, bit 3. The Pro Mode support hook (`n9.g.I2(n9.f)` on 6.7.000500.0, `n9.f.I2(n9.e)` on 6.7.000710.0) and the Leica UI badge hook (the style list `s2.m`: `o()` and `r(String)` before, `l()` and `p(String)` from 6.7.000710.0) use layouts. | Bit 3: none. Hooks: tested on 6.7.000500.0; 6.7.000710.0 layout added (it fixes the Leica Original badge, which came back as the Authentic one after the update), not yet run on a device. |
-| Essential mode in the standard UI | On unless `camera.feature.essential_std` is 0. The mode order class (`v2.S`, `v2.M` from 6.7.000710.0; its order method is found by its shape) and `LegendaryEnter`. | Tested: camera 6.7.000500.0. 6.7.000710.0: layout added, not yet run on a device. |
-| Portrait Mode EV & Camera Ring | `DataItemFeature` (`Te.b.d2()` on 6.7.000500.0, `Te.b.c2()` on 6.7.000710.0, `Pe.b.k2()` on 6.8) and `ValueListDataFactory` (`com.android.camera.fragment.settings.h`, `settings.e` on 6.7.000710.0). | Tested: camera 6.7.000500.0. 6.7.000710.0: layout added, not yet run on a device. |
+| Original colour style | The camera characteristic `xiaomi.capabilities.stylizationTypeMask`, bit 3. The Pro Mode support hook (`n9.g.I2(n9.f)` on 6.7.000500.0, `n9.f.I2(n9.e)` on 6.7.000710.0) and the Leica UI badge hook (the style list `s2.m`: `o()` and `r(String)` before, `l()` and `p(String)` from 6.7.000710.0) use layouts. | Bit 3: none. Hooks: tested on 6.7.000500.0; 6.7.000710.0 layout added in 1.0.14 (it fixes the Leica Original badge, which came back as the Authentic one after the update) and tested on a Xiaomi 17 Ultra (OS4.0.9.0). |
+| Essential mode in the standard UI | On unless `camera.feature.essential_std` is 0. The mode order class (`v2.S`, `v2.M` from 6.7.000710.0; its order method is found by its shape) and `LegendaryEnter`. | Tested: camera 6.7.000500.0. 6.7.000710.0: tested on a Xiaomi 17 Ultra (OS4.0.9.0) in 1.0.14. |
+| Portrait Mode EV & Camera Ring | `DataItemFeature` (`Te.b.d2()` on 6.7.000500.0, `Te.b.c2()` on 6.7.000710.0, `Pe.b.k2()` on 6.8) and `ValueListDataFactory` (`com.android.camera.fragment.settings.h`, `settings.e` on 6.7.000710.0). | Tested: camera 6.7.000500.0. 6.7.000710.0: tested on a Xiaomi 17 Ultra (OS4.0.9.0) in 1.0.14. |
 | CMOS (M10R) | Only when `camera.feature.m10r` is 1. The Leica Essential list class, by a layout ("profile") that names it. | Tested: camera 6.7.000280.0 (HyperOS 4.0.5.0). 6.7.000070.0 already has the entry. |
 
 When the Leica Essential list is not one the module knows, it leaves the camera unchanged and shows a toast in Camera, once per camera version.
@@ -59,7 +59,7 @@ The Leica Essential mode is added to the standard UI's mode strip, in front of "
 su -c "setprop camera.feature.essential_std 0"
 ```
 
-The setting resets on reboot (the mode comes back). Tested on camera 6.7.000500.0 (Xiaomi 17 Ultra, standard UI); added for 6.7.000710.0, not yet run on a device.
+The setting resets on reboot (the mode comes back). Tested on camera 6.7.000500.0 (Xiaomi 17 Ultra, standard UI); also checked on 6.7.000710.0 (1.0.14).
 
 If the camera misbehaves, disable the module and force-stop Camera to restore the stock behaviour.
 
