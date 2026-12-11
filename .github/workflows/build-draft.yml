@@ -82,7 +82,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          **HyperPaletteMod 0.4.5** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+          **HyperPaletteMod 0.4.6** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+
+          **New in 0.4.6** (Media Editor 2.10.43.3.4):
+          - Fixes the missing **Edit (Palette) button** on the selected filter on 17 Ultra Leica Edition. The 0.4.5 bypass relied on hooking two tiny methods (`yi.p.a`, `tt.a.g`), which ART can inline into their callers after an app update, so the hooks were skipped. The callers (`e00.g.s`, `f00.t.s`, `i00.b.d0`) are now hooked and deoptimized as well, and `tt.a.g()` answers false while they run. Hook results are also written to logcat (`logcat | grep HyperPaletteMod`).
 
           **New in 0.4.5:**
           - Bypasses Xiaomi's new **17 Ultra Leica Edition** (`nezha` + `ro.theme_customize`) Palette blocklist (`!tt.a.g()`) on the latest Media Editor: Xiaomi added `nezha` to `jt.a.d` but explicitly excluded Leica Edition via `tt.a.g()`. The bypass only triggers immediately after `yi.p.a(jt.a.d)` so Leica Edition watermark/Legend features remain untouched.

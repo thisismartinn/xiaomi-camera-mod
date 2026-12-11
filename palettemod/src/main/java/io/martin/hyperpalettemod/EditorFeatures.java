@@ -53,6 +53,11 @@ final class EditorFeatures {
     // so Leica Edition watermark / Legend features that also call tt.a.g() stay intact.
     private static final String[] DEVICE_CHECK_CLASSES = {"yi.p"};
     private static final String[] LEICA_BLOCK_CLASSES = {"tt.a"};
+    // Callers of the `yi.p.a(palette array) && !tt.a.g()` gate, as "class:method" (one parameter):
+    // the two filter-item binders that show the edit button of the selected filter, and the view
+    // model call that opens the pad. Names are those of Media Editor 2.10.43.3.4; entries that do
+    // not exist in another build are skipped.
+    private static final String[] GATE_CALLERS = {"e00.g:s", "f00.t:s", "i00.b:d0"};
     // Known obfuscated canvas views for Media Editor's Compare (before/after) hook.
     private static final String[] COMPARE_CLASSES = {"j50.p", "h50.q"};
     // Entries of the editor's own list; used only to tell the Palette array from the other static
@@ -80,6 +85,8 @@ final class EditorFeatures {
     private volatile int[] valueIds;
     private volatile String[] paletteArray;
     private final ThreadLocal<Long> paletteCheckNs = new ThreadLocal<>();
+    // > 0 while one of GATE_CALLERS runs on this thread; tt.a.g() then reports "not Leica Edition".
+    private final ThreadLocal<int[]> gateDepth = ThreadLocal.withInitial(() -> new int[1]);
     private final AtomicBoolean widthFailureLogged = new AtomicBoolean();
     private final AtomicBoolean compareSnapshotLogged = new AtomicBoolean();
     private final AtomicBoolean leicaBypassLogged = new AtomicBoolean();
@@ -200,6 +207,13 @@ final class EditorFeatures {
                 return res;
             });
             module.hook(leicaMethod).intercept(chain -> {
+                if (gateDepth.get()[0] > 0 && config.editorPad()) {
+                    if (leicaBypassLogged.compareAndSet(false, true)) {
+                        note("bypassed Leica Edition Palette blocklist (tt.a.g -> false in a "
+                                + "Palette gate caller)");
+                    }
+                    return false;
+                }
                 Long ts = paletteCheckNs.get();
                 if (ts != null) {
                     paletteCheckNs.remove();
@@ -214,10 +228,58 @@ final class EditorFeatures {
                 return chain.proceed();
             });
             leicaBypassHooked = true;
-            module.log(Log.INFO, TAG, "hooked Leica Edition Palette blocklist bypass (yi.p.a + tt.a.g)");
+            note("hooked Leica Edition Palette blocklist bypass (yi.p.a + tt.a.g)");
+            hookGateCallers(loader);
         } catch (Throwable t) {
             module.log(Log.WARN, TAG, "cannot hook Leica Edition Palette bypass: " + t);
         }
+    }
+
+    // The check `yi.p.a(..) && !tt.a.g()` is tiny, so ART may inline it into its callers once the
+    // app is compiled (an app update triggers a fresh compile), and an inlined call never reaches
+    // the hooks above. The callers are therefore hooked as well: while one runs, tt.a.g() answers
+    // false, and the caller is deoptimized so that its call to tt.a.g() goes through the hook.
+    private void hookGateCallers(ClassLoader loader) {
+        for (String entry : GATE_CALLERS) {
+            try {
+                int colon = entry.indexOf(':');
+                Class<?> cls = Class.forName(entry.substring(0, colon), false, loader);
+                String name = entry.substring(colon + 1);
+                Method target = null;
+                for (Method m : cls.getDeclaredMethods()) {
+                    if (m.getName().equals(name) && m.getParameterCount() == 1
+                            && !m.isBridge() && !m.isSynthetic()) {
+                        target = m;
+                        break;
+                    }
+                }
+                if (target == null) {
+                    note("Palette gate caller " + entry + ": method not found, skipped");
+                    continue;
+                }
+                module.hook(target).intercept(chain -> {
+                    int[] depth = gateDepth.get();
+                    depth[0]++;
+                    try {
+                        return chain.proceed();
+                    } finally {
+                        depth[0]--;
+                    }
+                });
+                boolean deopt = module.deoptimize(target);
+                note("hooked Palette gate caller " + entry + " (deoptimized: " + deopt + ")");
+            } catch (ClassNotFoundException ignored) {
+                // not in this Media Editor build
+            } catch (Throwable t) {
+                note("cannot hook Palette gate caller " + entry + ": " + t);
+            }
+        }
+    }
+
+    // Written to the module log and, so that `logcat | grep HyperPaletteMod` shows it, to logcat.
+    private void note(String message) {
+        module.log(Log.INFO, TAG, message);
+        Log.i(TAG, message);
     }
 
     private static boolean containsKnown(String[] values) {

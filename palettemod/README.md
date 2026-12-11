@@ -2,7 +2,7 @@
 
 An LSPosed/Vector module (libxposed API 101-102) for the **Palette** feature across two Xiaomi apps, with a settings screen of its own. Package: `io.martin.hyperpalettemod`. It installs alongside HyperCameraMod and HyperFilmFilters.
 
-Developed and tested on the Xiaomi 17 Ultra (Leica edition) with Xiaomi Camera `6.7.000500.0` and Media Editor `2.10.40.7` / `2.10.43.0.6` on HyperOS 4.
+Developed and tested on the Xiaomi 17 Ultra (Leica edition) with Xiaomi Camera `6.7.000500.0` and Media Editor `2.10.40.7` / `2.10.43.0.6`; Media Editor `2.10.43.3.4` was checked by reading its code (all hook targets present), not yet by running it on HyperOS 4.
 
 ## Scope
 
@@ -26,6 +26,7 @@ Settings are stored in the framework's remote preferences (`io.github.libxposed.
 
 ### Media Editor (`com.miui.mediaeditor`)
 - Adds the current `Build.DEVICE` to the editor's Palette allow-list so the Saturation / Tone pad opens for photos with re-edit data.
+- On Leica Edition (`nezha` + `ro.theme_customize`) Xiaomi's `tt.a.g()` hides the filter **Edit (Palette) button** even though `nezha` is in the list. The module makes `tt.a.g()` answer false only inside the Palette gate (`yi.p.a(..) && !tt.a.g()`), and also hooks and deoptimizes the gate's callers (`e00.g.s`, `f00.t.s`, `i00.b.d0`) so ART cannot inline the check past the hook (0.4.6).
 - Hooks `LayoutInflater.inflate` to widen the Palette pad's numeric labels so two-digit values stay on one line.
 
 ### Camera (`com.android.camera`)
