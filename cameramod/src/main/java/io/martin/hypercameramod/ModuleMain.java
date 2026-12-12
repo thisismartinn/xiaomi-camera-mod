@@ -524,6 +524,11 @@ public class ModuleMain extends XposedModule {
                                           String capClass, String charsField) {
     }
 
+    // Classes whose methods call I2 (the Original colour style list and the portrait style list
+    // build from it). I2 is tiny, so once ART has compiled these callers it can inline I2 and the
+    // hook below is never reached; the callers are deoptimized so that they call I2 for real.
+    private static final String[] ORIGINAL_CALLER_CLASSES_710 = {"s2.m", "v2.r", "aa.A2", "t6.C"};
+
     private static final OriginalSupportProfile[] ORIGINAL_SUPPORT_PROFILES = {
             // Camera 6.7 (HyperOS 4, Xiaomi 17 Ultra 6.7.000500.0).
             new OriginalSupportProfile("6.7", "n9.g", "I2", "n9.f", "d"),
@@ -553,21 +558,40 @@ public class ModuleMain extends XposedModule {
                 } catch (Throwable ignored) {
                 }
                 final Field chars = charsField;
+                final AtomicBoolean firstCall = new AtomicBoolean();
                 hook(target).intercept(chain -> {
                     Object cap = chain.getArg(0);
                     if (cap == null) {
                         return chain.proceed();
                     }
                     Object result = chain.proceed();
-                    if (Boolean.TRUE.equals(result)) {
-                        return result;
+                    boolean back = Boolean.TRUE.equals(result) || isBackCamera(cap, chars);
+                    if (firstCall.compareAndSet(false, true)) {
+                        Log.i(TAG, "Original support: first call, camera said " + result
+                                + ", answering " + back);
                     }
-                    if (isBackCamera(cap, chars)) {
-                        return Boolean.TRUE;
-                    }
-                    return result;
+                    return back ? Boolean.TRUE : result;
                 });
                 originalSupportHooked = true;
+                if (profile.name().equals("6.7.000710")) {
+                    int deoptimized = 0;
+                    for (String name : ORIGINAL_CALLER_CLASSES_710) {
+                        try {
+                            for (Method m : Class.forName(name, false, loader)
+                                    .getDeclaredMethods()) {
+                                if (!Modifier.isAbstract(m.getModifiers())
+                                        && !Modifier.isNative(m.getModifiers())
+                                        && deoptimize(m)) {
+                                    deoptimized++;
+                                }
+                            }
+                        } catch (Throwable t) {
+                            log(Log.WARN, TAG, "cannot deoptimize " + name + ": " + t);
+                        }
+                    }
+                    log(Log.INFO, TAG, "deoptimized " + deoptimized
+                            + " callers of Original support so the hook is not inlined away");
+                }
                 log(Log.INFO, TAG, "hooked " + profile.helperClass() + "." + profile.methodName()
                         + "(" + profile.capClass() + ") [Original style on back/Pro cameras, layout "
                         + profile.name() + "]");

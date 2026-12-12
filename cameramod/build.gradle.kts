@@ -11,8 +11,8 @@ android {
         applicationId = "io.martin.hypercameramod"
         minSdk = 26
         targetSdk = 37
-        versionCode = 16
-        versionName = "1.0.14"
+        versionCode = 17
+        versionName = "1.0.15"
     }
 
     val keystoreFile = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let(::file)
