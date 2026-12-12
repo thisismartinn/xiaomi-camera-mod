@@ -17,7 +17,7 @@ The camera is obfuscated, so class and method names change between builds. Each 
 | ------------ | ------- | ---------------- | -------------- |
 | 6.7.000280.0 | 4.0.5.0 | Tested | Tested |
 | 6.7.000500.0 | 4.0.x | Supported | Tested |
-| 6.7.000710.0 | 4.0.9.0 (OS4.0.9.0.XPACNXM) | Tested (2.0.1) | Tested (1.0.14) |
+| 6.7.000710.0 | 4.0.9.0 (OS4.0.9.0.XPACNXM) | Tested (2.0.1) | Tested (1.0.15) |
 | 6.8.002230.0 | 4.0 (Xiaomi 18 Pro) | Layout added from the static code | Portrait EV only |
 
 The 6.7.000710.0 layouts were found by comparing the decompiled camera with the previous build, then tried on a Xiaomi 17 Ultra running OS4.0.9.0. If a build is not known, the module leaves the camera unchanged and shows a toast once per camera version.

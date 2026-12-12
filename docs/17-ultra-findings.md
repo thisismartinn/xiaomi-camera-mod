@@ -7,6 +7,7 @@ Findings from camera 6.7.000280.0 on HyperOS 4.0.5.0 (Xiaomi 17 Ultra), rechecke
 | Leica Essential CMOS (M10R) | The style can be selected, but the capture is an ordinary picture: no Leica processing, no `legendmode` EXIF tag (0x88b0), so the Gallery shows no LEICA button. | The HAL (`camera.qcom.core.so`, `com.qti.chi.override.so`) has only `Legend`, `LegendMonopan` and `LeicaMoment`; no M10R or CMOS. Session parameter `com.xiaomi.sessionparams.legendMode` 1 (M9) and 2 (M3) get a processed picture; 3 does not. The camera app's own style list (`s2.A`) has M10R compiled out. |
 | Leica Essential bokeh lens and aperture (35/75 mm) | Not available. | `getBokehCapsInfo` and `com.xiaomi.legendMode.capsInfo` are absent from the HAL. |
 | Open Gate video | Not available. | The camera shows the `open_gate` ratio only when the characteristic `com.xiaomi.camera.supportedfeatures.videoOpenGate` is true. The HAL does not define it, and its libraries have no open-gate code. |
+| Original style on OS4.0.9.0 | Hidden by the stock camera; shown again by HyperCameraMod 1.0.15. | The 4.0.9.0 `bokehsettings.json` for `nezha` has `stylizationTypeMask` 6 (bits 1 and 2), without bit 3 (Original). Whether the HAL renders Original anyway was not checked in the files. |
 | Master portrait label on Original style photos | The Gallery's own label; not changed. | Gallery side. |
 
 Already working, nothing to enable: Log video and Master cinema mode (`videologformat`, `videologBitformat`, `cinelook`).
