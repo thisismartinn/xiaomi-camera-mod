@@ -172,22 +172,31 @@ final class ParamProbe {
         if (!config.cameraJavaFilter()) {
             return;
         }
-        try {
-            Class<?> z0 = Class.forName("n9.z0", false, loader);
-            Method l1 = z0.getDeclaredMethod("L1", CaptureRequest.Builder.class);
-            module.hook(l1).intercept(chain -> {
-                if (config.cameraJavaFilter()) {
-                    if (halTagBypassLogged.compareAndSet(false, true)) {
-                        module.log(Log.INFO, TAG, "n9.z0.L1 skipped (unfiltered HAL HEIC mode)");
+        // The camera's request builder: n9.z0 in 6.7.000500.0, n9.v0 in 6.7.000710.0. Found by
+        // name, then checked by the method it must have: L1(CaptureRequest.Builder).
+        for (String name : new String[]{"n9.z0", "n9.v0"}) {
+            try {
+                Class<?> builderClass = Class.forName(name, false, loader);
+                Method l1 = builderClass.getDeclaredMethod("L1", CaptureRequest.Builder.class);
+                module.hook(l1).intercept(chain -> {
+                    if (config.cameraJavaFilter()) {
+                        if (halTagBypassLogged.compareAndSet(false, true)) {
+                            module.log(Log.INFO, TAG, name + ".L1 skipped (unfiltered HAL mode)");
+                        }
+                        return null;
                     }
-                    return null;
-                }
-                return chain.proceed();
-            });
-            module.log(Log.INFO, TAG, "hooked n9.z0.L1 (unfiltered HAL HEIC mode, experimental)");
-        } catch (Throwable t) {
-            module.log(Log.WARN, TAG, "cannot hook n9.z0.L1: " + t);
+                    return chain.proceed();
+                });
+                module.log(Log.INFO, TAG, "hooked " + name + ".L1 (unfiltered HAL mode)");
+                return;
+            } catch (ClassNotFoundException | NoSuchMethodException e) {
+                // not this layout
+            } catch (Throwable t) {
+                module.log(Log.WARN, TAG, "cannot hook " + name + ".L1: " + t);
+            }
         }
+        module.log(Log.WARN, TAG, "no camera request builder with L1(CaptureRequest.Builder) found: "
+                + "the HAL will filter the photo itself and Palette re-edit will not work");
     }
 
     private final java.util.concurrent.atomic.AtomicInteger paramsLines =
