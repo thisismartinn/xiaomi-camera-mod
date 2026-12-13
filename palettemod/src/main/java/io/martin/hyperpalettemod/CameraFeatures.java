@@ -266,24 +266,42 @@ final class CameraFeatures {
         }
         try {
             Method writeBuf = storageMethod(loader, "B", String.class, ByteBuffer.class);
+            // Storage.B writes the quick-view JPEG Gallery shows first (called from v7.g.i with
+            // the camera's unfiltered quick image). Filter it, keeping its headers.
             module.hook(writeBuf).intercept(chain -> {
-                int mode = config.cameraMode();
-                Object pathObj = chain.getArg(0);
-                Object bufObj = chain.getArg(1);
-                if (mode != Settings.MODE_OFF && pathObj instanceof String path
-                        && isSupportedPhotoName(path)
-                        && bufObj instanceof ByteBuffer bb) {
-                    ByteBuffer dup = bb.duplicate();
-                    byte[] orig = new byte[dup.remaining()];
-                    dup.get(orig);
-                    try {
-                        byte[] injected = addToBytes(orig, mode, "Storage.B (" + path + ")");
-                        if (injected != null) {
-                            return chain.proceed(new Object[]{path, ByteBuffer.wrap(injected)});
+                try {
+                    Object pathObj = chain.getArg(0);
+                    Object bufObj = chain.getArg(1);
+                    if (config.cameraMode() != Settings.MODE_OFF && config.cameraJavaFilter()
+                            && bufObj instanceof ByteBuffer bb) {
+                        ByteBuffer dup = bb.duplicate();
+                        dup.rewind();
+                        byte[] orig = new byte[dup.remaining()];
+                        dup.get(orig);
+                        ParamProbe.CaptureStyle style = probe.peekStyle(3000);
+                        boolean log = quickLogs.incrementAndGet() <= 24;
+                        if (ReEditInjector.isJpeg(orig) && style != null
+                                && style.candyParam() != null) {
+                            byte[] filtered = OuterRenderer.filterRawJpeg(module,
+                                    probe.cameraLoader(), orig, style);
+                            if (log) {
+                                module.log(Log.INFO, TAG, "quick-view file filtered (" + pathObj
+                                        + "): " + orig.length + " -> "
+                                        + (filtered != null ? filtered.length : -1) + " bytes");
+                            }
+                            if (filtered != null) {
+                                return chain.proceed(new Object[]{pathObj,
+                                        ByteBuffer.wrap(filtered)});
+                            }
+                        } else if (log) {
+                            module.log(Log.INFO, TAG, "quick-view file left as it is (" + pathObj
+                                    + ", " + orig.length + " bytes, jpeg="
+                                    + ReEditInjector.isJpeg(orig) + ", style=" + (style != null)
+                                    + ")");
                         }
-                    } catch (Throwable t) {
-                        module.log(Log.WARN, TAG, "Storage.B hook failed, saving original: " + t);
                     }
+                } catch (Throwable t) {
+                    module.log(Log.WARN, TAG, "quick-view filter failed: " + t);
                 }
                 return chain.proceed();
             });
