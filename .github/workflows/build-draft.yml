@@ -82,7 +82,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          **HyperPaletteMod 0.4.7** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+          **HyperPaletteMod 0.4.8** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+
+          **New in 0.4.8:**
+          - The camera first writes a 30 MiB placeholder (a 12 MP quick image) and then replaces it with the real photo. The photo watcher now waits until the file has stopped changing for about a second, skips that placeholder, and does not write back if the camera changed the file while it was rendered. Fewer wasted renders and no race with the camera's final write.
+          - Diagnostic lines (`DIAG ...`) in the log: render size, colour space, HDR gain map and the camera's render parameters.
 
           **New in 0.4.7:**
           - Portrait photos saved with Palette/filters can open **Blur** again ("Can't adjust the blur on this photo"). The re-render used to drop the depth data (portrait XMP, Xiaomi APP3/APP4 segments and the raw + depth map appended at the end of the file); it is now carried over from the original photo. Non-portrait photos are unchanged. JPEG only; HEIC portraits are not handled yet.

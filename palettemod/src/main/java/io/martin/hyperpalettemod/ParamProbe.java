@@ -260,21 +260,14 @@ final class ParamProbe {
         // Diagnostic (0.4.8): the JSON the camera hands to the HAL's render/heifedit plugins
         // (filterScript, lutNames, isCustomLut, miCamStyle...), to see what the HAL could apply.
         try {
-            for (Class<?> c = tag.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
-                try {
-                    Field pf = c.getDeclaredField("mParams");
-                    pf.setAccessible(true);
-                    Object pv = pf.get(tag);
-                    if (pv != null && paramsLines.incrementAndGet() <= 12) {
-                        String js = pv.toString();
-                        module.log(Log.INFO, TAG, "DIAG render params (" + js.length() + " chars): "
-                                + (js.length() > 1500 ? js.substring(0, 1500) + "..." : js));
-                    }
-                    break;
-                } catch (NoSuchFieldException ignored) {
-                }
+            if (paramsLines.incrementAndGet() <= 12) {
+                Object pv = tag.getClass().getMethod("getParams").invoke(tag);
+                String js = String.valueOf(pv);
+                module.log(Log.INFO, TAG, "DIAG render params (" + js.length() + " chars): "
+                        + (js.length() > 1500 ? js.substring(0, 1500) + "..." : js));
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            module.log(Log.INFO, TAG, "DIAG render params unavailable: " + t);
         }
         if (camId > 0 && genId > 0) {
             int mappedGenId = remapEditorFilterId(genId);

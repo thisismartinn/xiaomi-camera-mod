@@ -629,14 +629,31 @@ final class CameraFeatures {
             if (mode == Settings.MODE_OFF || !file.isFile()) {
                 return;
             }
+            // The camera first writes a fixed-size 30 MiB placeholder holding a 12 MP quick
+            // image, then replaces it with the real photo (see the log of 0.4.8). Wait until
+            // the size and time stay the same over about a second, and skip a file whose size is
+            // a whole number of MiB from 16 MiB up: the real photo's event comes back here.
             long length = file.length();
-            Thread.sleep(150);
-            if (file.length() != length || length < 1024) {
-                return;   // still being written; its next event comes back here
+            long stamp = file.lastModified();
+            for (int i = 0; i < 3; i++) {
+                Thread.sleep(350);
+                if (file.length() != length || file.lastModified() != stamp) {
+                    return;   // still being written; its next event comes back here
+                }
+            }
+            if (length < 1024 || (length >= (16L << 20) && (length & ((1L << 20) - 1)) == 0)) {
+                module.log(Log.INFO, TAG, "skipping " + file.getName() + " (" + length
+                        + " bytes): a placeholder or unfinished file");
+                return;
             }
             byte[] bytes = Files.readAllBytes(file.toPath());
             byte[] injected = addToBytes(bytes, mode, "file watcher (" + file.getName() + ")");
             if (injected == null) {
+                return;
+            }
+            if (file.length() != length || file.lastModified() != stamp) {
+                module.log(Log.INFO, TAG, "not writing " + file.getName()
+                        + ": the camera changed it while it was rendered");
                 return;
             }
             try (FileOutputStream out = new FileOutputStream(file)) {
