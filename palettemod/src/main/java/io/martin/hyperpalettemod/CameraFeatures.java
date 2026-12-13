@@ -626,6 +626,7 @@ final class CameraFeatures {
     private void addToFile(File file) {
         try {
             int mode = config.cameraMode();
+            module.log(Log.INFO, TAG, "file watcher: " + file.getName() + " camera_mode=" + mode);
             if (mode == Settings.MODE_OFF || !file.isFile()) {
                 return;
             }

@@ -33,6 +33,10 @@ final class Config {
 
     int cameraMode() {
         int mode = integer(Settings.CAMERA_MODE, Settings.CAMERA_MODE_DEFAULT);
+        if (prefs == null) {
+            module.log(Log.WARN, TAG, "settings: no preferences, camera_mode falls back to the default "
+                    + Settings.CAMERA_MODE_DEFAULT);
+        }
         return mode < Settings.MODE_OFF || mode > Settings.MODE_ALL ? Settings.MODE_OFF : mode;
     }
 
@@ -69,6 +73,9 @@ final class Config {
             try {
                 p = module.getRemotePreferences(Settings.GROUP);
                 prefs = p;
+                module.log(Log.INFO, TAG, "settings: remote preferences loaded, camera_mode="
+                        + p.getAll().get(Settings.CAMERA_MODE) + " (unset = default "
+                        + Settings.CAMERA_MODE_DEFAULT + "), all=" + p.getAll());
             } catch (Throwable t) {
                 failed = true;
                 module.log(Log.WARN, TAG, "no remote preferences (" + t + "); using the defaults");
