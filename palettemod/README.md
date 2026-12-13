@@ -43,6 +43,25 @@ Settings are stored in the framework's remote preferences (`io.github.libxposed.
   - Embeds the saved photo itself as the source with a neutral operation (0 % filter, 0 Palette values) so the editor's Palette pad still opens and adjusts on top of the photo.
 - **Safety checks:** Every modified HEIC and JPEG is read back and verified before writing; photos that already contain re-edit data are skipped.
 
+## Known limitations
+
+**Compatibility**
+
+- Camera hooks are matched to the 6.7.000500 and 6.7.000710 layouts (`n7.M`/`n7.K`, `v7.j`/`Hw.o`, `A4.v1`/`A4.q1`, `n9.z0`/`n9.v0`). Camera 6.8 and other builds are untested. The names are obfuscated, so a new Camera build can break individual hooks until its names are added.
+- Tested only on the Xiaomi 17 Ultra (`nezha`) on HyperOS 4.0.9.0. Other devices and HyperOS versions are unverified, especially where the HAL's own filter bake differs (the module skips the request builder's `L1` step).
+
+**Features**
+
+- Re-editing the Palette on portrait photos is not supported. Portrait filtering and Blur depth data work.
+- The quick view and Exif thumbnail use the style recorded in the last 3 seconds. If the module has no recent style, they stay unfiltered and a brief unfiltered flash can show.
+- The quick-view image is capped at 1600 px on its long edge and saved as JPEG quality 92, for speed (about 66 ms). The full photo replaces it about 1 to 1.6 s later, up to 4.6 s on the telephoto.
+- The Exif thumbnail is re-encoded to fit the placeholder's original size (quality drops from 92 towards 40 if needed) and zero-padded. This depends on the 16 MiB placeholder layout.
+
+**Design trade-offs**
+
+- The module renders the filter itself through the camera's CandySDK instead of the HAL. That costs about 240 to 270 ms for the full photo, plus about 130 ms in the background and about 10 ms on the UI thread for the quick image, on every shot.
+- It relies on camera internals: CandySDK, the HEIC encoder and the Exif layout of the placeholder. If an update changes any of them, the affected hook logs a failure and stays off; the camera keeps working.
+
 ## Use
 
 1. Install the module, enable it in LSPosed or Vector, and set its scope to **Camera** and **Media Editor**.
