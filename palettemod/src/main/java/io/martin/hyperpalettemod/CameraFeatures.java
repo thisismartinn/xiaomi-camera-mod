@@ -28,6 +28,7 @@ import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -432,62 +433,83 @@ final class CameraFeatures {
         }
     }
 
-    // Diagnostic (read only): what Camera hands to Gallery when the thumbnail is tapped, and what
-    // the photo's file looks like at that moment.
+    private static boolean isPlaceholderSize(long length) {
+        return length >= (16L << 20) && (length & ((1L << 20) - 1)) == 0;
+    }
+
+    // Camera opens Gallery on the photo's MediaStore uri as soon as the thumbnail is tapped, while
+    // the file is still the fixed-size placeholder holding the unfiltered quick image (the real,
+    // filtered photo is written about two seconds after the shutter). Gallery shows that image
+    // first. So the launch is held back until the file is the real photo (at most 4 s), then sent
+    // unchanged.
+    private final java.util.concurrent.atomic.AtomicBoolean launchBypass =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     private void installGalleryLaunchProbe() {
         try {
             Method m = android.app.Activity.class.getDeclaredMethod("startActivityForResult",
                     android.content.Intent.class, int.class, android.os.Bundle.class);
+            m.setAccessible(true);
             module.hook(m).intercept(chain -> {
                 try {
-                    if (chain.getArg(0) instanceof android.content.Intent it) {
-                        StringBuilder sb = new StringBuilder("launch: ").append(it);
-                        android.os.Bundle ex = it.getExtras();
-                        if (ex != null) {
-                            sb.append(" extras{");
-                            for (String k : ex.keySet()) {
-                                Object v = ex.get(k);
-                                sb.append(k).append('=');
-                                if (v instanceof Bitmap b) {
-                                    sb.append("Bitmap ").append(b.getWidth()).append('x')
-                                            .append(b.getHeight());
-                                } else if (v instanceof byte[] a) {
-                                    sb.append("bytes ").append(a.length);
-                                } else {
-                                    String t = String.valueOf(v);
-                                    sb.append(t.length() > 120 ? t.substring(0, 120) : t);
-                                }
-                                sb.append("; ");
-                            }
-                            sb.append('}');
-                        }
-                        android.net.Uri d = it.getData();
-                        if (d != null) {
-                            Application app = currentApplication();
-                            try (android.database.Cursor c = app.getContentResolver().query(d,
-                                    new String[]{"_data", "_size", "date_modified", "is_pending"},
-                                    null, null, null)) {
-                                if (c != null && c.moveToFirst()) {
-                                    String path = c.getString(0);
-                                    sb.append(" row{").append(path).append(" size=")
-                                            .append(c.getLong(1)).append(" mod=")
-                                            .append(c.getLong(2)).append(" pending=")
-                                            .append(c.getInt(3)).append(" onDisk=")
-                                            .append(new File(path).length()).append('}');
-                                }
-                            } catch (Throwable t) {
-                                sb.append(" row? ").append(t);
+                    if (!launchBypass.get() && config.cameraMode() != Settings.MODE_OFF
+                            && chain.getArg(0) instanceof android.content.Intent it
+                            && "com.miui.gallery".equals(it.getPackage())
+                            && "com.android.camera.action.REVIEW".equals(it.getAction())
+                            && it.getData() != null
+                            && chain.getThisObject() instanceof android.app.Activity act) {
+                        Application app = currentApplication();
+                        String path = null;
+                        try (android.database.Cursor c = app.getContentResolver().query(
+                                it.getData(), new String[]{"_data"}, null, null, null)) {
+                            if (c != null && c.moveToFirst()) {
+                                path = c.getString(0);
                             }
                         }
-                        module.log(Log.INFO, TAG, sb.toString());
+                        if (path != null && isPlaceholderSize(new File(path).length())) {
+                            final File file = new File(path);
+                            final Object[] args = {chain.getArg(0), chain.getArg(1),
+                                    chain.getArg(2)};
+                            module.log(Log.INFO, TAG, "gallery launch held: " + file.getName()
+                                    + " is still the placeholder");
+                            Runnable wait = () -> {
+                                long end = System.currentTimeMillis() + 4000;
+                                try {
+                                    while (System.currentTimeMillis() < end
+                                            && isPlaceholderSize(file.length())) {
+                                        Thread.sleep(60);
+                                    }
+                                    Thread.sleep(150);   // let the media scan catch up
+                                } catch (InterruptedException ignored) {
+                                }
+                                MAIN.post(() -> {
+                                    module.log(Log.INFO, TAG, "gallery launch sent: "
+                                            + file.getName() + " is " + file.length() + " bytes");
+                                    launchBypass.set(true);
+                                    try {
+                                        m.invoke(act, args);
+                                    } catch (Throwable t) {
+                                        module.log(Log.WARN, TAG, "held launch failed: " + t);
+                                    } finally {
+                                        launchBypass.set(false);
+                                    }
+                                });
+                            };
+                            Thread waiter = new Thread(wait, "HyperPaletteMod-launch");
+                            waiter.setDaemon(true);
+                            waiter.start();
+                            return null;
+                        }
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    module.log(Log.WARN, TAG, "gallery launch check failed: " + t);
                 }
                 return chain.proceed();
             });
-            module.log(Log.INFO, TAG, "probing Activity launches (read only)");
+            module.log(Log.INFO, TAG, "hooked Activity.startActivityForResult (hold the Gallery "
+                    + "launch while the photo is a placeholder)");
         } catch (Throwable t) {
-            module.log(Log.WARN, TAG, "cannot probe Activity launches: " + t);
+            module.log(Log.WARN, TAG, "cannot hook Activity launches: " + t);
         }
     }
 
