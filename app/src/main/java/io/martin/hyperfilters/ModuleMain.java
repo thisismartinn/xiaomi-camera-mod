@@ -36,6 +36,19 @@ import io.github.libxposed.api.XposedModule;
 
 public class ModuleMain extends XposedModule {
     private static final String TAG = "HyperFilmFilters";
+
+    // Event messages (they repeat on every list build or screen open) are logged only the first
+    // few times; hook results and failures are always logged.
+    private static final int LOG_FEW = 6;
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>
+            logCounts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void logFew(String key, java.util.function.Supplier<String> message) {
+        if (logCounts.computeIfAbsent(key, k -> new java.util.concurrent.atomic.AtomicInteger())
+                .incrementAndGet() <= LOG_FEW) {
+            log(Log.INFO, TAG, message.get());
+        }
+    }
     private static final String CAMERA_PACKAGE = "com.android.camera";
     private static final int PHOTO_CATEGORY = 10;
     // The visible filter strip on some builds asks for category 5; it must get the films too.
@@ -346,7 +359,7 @@ public class ModuleMain extends XposedModule {
                 try {
                     Object asked = chain.getArg(0);
                     if (loggedCategories.add(String.valueOf(asked))) {
-                        log(Log.INFO, TAG, "filter list asked for category " + asked + ": "
+                        logFew("L349", () -> "filter list asked for category " + asked + ": "
                                 + (result instanceof List<?> l ? l.size() : "none") + " items");
                     }
                     if (asked instanceof Integer c && (c == LEGACY_CATEGORY
@@ -609,7 +622,7 @@ public class ModuleMain extends XposedModule {
                     asked == LEGACY_CATEGORY ? LEGACY_ORDER[i] : film.order(), film.cloudId()));
             added.add(film.label());
         }
-        log(Log.INFO, TAG, "filter list " + asked + ": " + present.size() + " items, added "
+        logFew("L612", () -> "filter list " + asked + ": " + present.size() + " items, added "
                 + added);
     }
 
@@ -674,7 +687,7 @@ public class ModuleMain extends XposedModule {
                 Object result = chain.proceed();
                 Object category = chain.getArg(0);
                 if (loggedCategories.add(String.valueOf(category))) {
-                    log(Log.INFO, TAG, "filter list asked for category " + category + ": "
+                    logFew("L677", () -> "filter list asked for category " + category + ": "
                             + (result instanceof List<?> l ? l.size() : "none") + " items");
                 }
                 if (category instanceof Integer c
@@ -685,7 +698,7 @@ public class ModuleMain extends XposedModule {
                     // in the list are renamed, missing ones are added.
                     FilmResult added = addFilms(result, FILMS, resolved, c);
                     if (!added.created().isEmpty()) {
-                        log(Log.INFO, TAG, "category " + c + ": added "
+                        logFew("L688", () -> "category " + c + ": added "
                                 + added.created().size()
                                 + " films to the list the camera handed out ("
                                 + ((List<?>) result).size() + " items)");
@@ -873,7 +886,7 @@ public class ModuleMain extends XposedModule {
                 }
                 Object result = chain.proceed();
                 try {
-                    log(Log.INFO, TAG, "strip reload, mode " + chain.getArg(0) + ": " + result);
+                    logFew("L876", () -> "strip reload, mode " + chain.getArg(0) + ": " + result);
                     if (Boolean.TRUE.equals(result)) {
                         restoreOrder(getList.invoke(chain.getThisObject()), profile, loader, resolved,
                                 fresh);
@@ -892,7 +905,7 @@ public class ModuleMain extends XposedModule {
                     // them until the camera next reloads its cloud data, so reload it now: the
                     // camera adds the filters its list has and the strip lacks, and the order is
                     // put right below.
-                    log(Log.INFO, TAG, "strip set up, mode " + chain.getArg(0));
+                    logFew("L895", () -> "strip set up, mode " + chain.getArg(0));
                     Application app = currentApplication();
                     Object cloud = Class.forName(profile.cloudClass(), false, loader)
                             .getMethod(profile.cloudMethod()).invoke(null);
@@ -901,7 +914,7 @@ public class ModuleMain extends XposedModule {
                         var copy = new java.util.concurrent.ConcurrentHashMap(map);
                         Object reloaded = reloadMethod.invoke(chain.getThisObject(), chain.getArg(0),
                                 app, copy);
-                        log(Log.INFO, TAG, "reloaded the filter strip at start: " + reloaded
+                        logFew("L904", () -> "reloaded the filter strip at start: " + reloaded
                                 + ", cloud entries " + copy.size());
                     } else {
                         log(Log.WARN, TAG, "no reload at start: app " + app + ", cloud " + cloud);
@@ -968,11 +981,11 @@ public class ModuleMain extends XposedModule {
                     filmDefaultOrder(safeGet(data, a), titleField, filmNames),
                     filmDefaultOrder(safeGet(data, b), titleField, filmNames)));
         }
-        log(Log.INFO, TAG, "films in the strip: " + films.size() + (fresh ? ", new, default order"
+        logFew("L971", () -> "films in the strip: " + films.size() + (fresh ? ", new, default order"
                 : ", kept in the user's order"));
         List<Object> sorted = new ArrayList<>(others);
         sorted.addAll(films);
-        log(Log.INFO, TAG, "filter component: " + official.size() + " items");
+        logFew("L975", () -> "filter component: " + official.size() + " items");
         logStrip(list, data, sorted.equals(list));
         if (sorted.equals(list)) {
             return;
@@ -982,7 +995,7 @@ public class ModuleMain extends XposedModule {
         for (int i = 0; i < list.size(); i++) {
             sortIndex.invoke(list.get(i), i);
         }
-        log(Log.INFO, TAG, "put the filter strip back in the camera's order (" + list.size()
+        logFew("L985", () -> "put the filter strip back in the camera's order (" + list.size()
                 + " items)");
     }
 
@@ -1020,7 +1033,7 @@ public class ModuleMain extends XposedModule {
                 }
                 tail.append(name).append(' ');
             }
-            log(Log.INFO, TAG, "filter strip: " + list.size() + " items, "
+            logFew("L1023", () -> "filter strip: " + list.size() + " items, "
                     + (inOrder ? "in order" : "out of order") + ", last: " + tail);
         } catch (Throwable t) {
             log(Log.WARN, TAG, "could not describe the filter strip: " + t);
@@ -1059,7 +1072,7 @@ public class ModuleMain extends XposedModule {
                 throw new NoSuchMethodException("does not return boolean");
             }
             hook(method).intercept(chain -> {
-                log(Log.INFO, TAG, profile.panelMethod() + " called, returning false (no cloud merge)");
+                logFew("L1062", () -> profile.panelMethod() + " called, returning false (no cloud merge)");
                 return Boolean.FALSE;
             });
             log(Log.INFO, TAG, "hooked " + profile.panelClass() + "." + profile.panelMethod());
@@ -1559,7 +1572,7 @@ public class ModuleMain extends XposedModule {
                     } catch (Throwable ignored) {
                     }
                 }
-                log(Log.INFO, TAG, "film list ordinals: " + ords);
+                logFew("L1562", () -> "film list ordinals: " + ords);
             }
             Map<Integer, Film> names = filmNameMap(films, resolved);
             Map<Integer, Object> kept = new HashMap<>();
@@ -1573,7 +1586,7 @@ public class ModuleMain extends XposedModule {
                 Object previous = kept.putIfAbsent(film.ordinal(), entry);
                 if (previous != null) {
                     iterator.remove();
-                    log(Log.INFO, TAG, "removed duplicate " + film.label() + " entry (ordinal "
+                    logFew("L1576", () -> "removed duplicate " + film.label() + " entry (ordinal "
                             + film.ordinal() + ")");
                     continue;
                 }
@@ -1606,7 +1619,7 @@ public class ModuleMain extends XposedModule {
                     log(Log.WARN, TAG, "could not add film " + film.label(), t);
                 }
             }
-            log(Log.INFO, TAG, "film list: " + list.size() + " items, reused " + kept.size()
+            logFew("L1609", () -> "film list: " + list.size() + " items, reused " + kept.size()
                     + ", added " + added);
         } catch (Throwable t) {
             log(Log.ERROR, TAG, "could not add film filters", t);

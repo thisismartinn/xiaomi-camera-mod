@@ -30,6 +30,22 @@ The module does not check the camera's version number. Each feature looks for wh
 
 When the Leica Essential list is not one the module knows, it leaves the camera unchanged and shows a toast in Camera, once per camera version.
 
+### Profile tables (older cameras stay supported)
+
+Older camera builds keep working because every layout stays in the code: a new build adds a row, it never replaces one. Each table is keyed by a camera version prefix, and the longest matching prefix wins.
+
+| Table (in `ModuleMain.java`) | What it holds | Builds covered |
+| ---------------------------- | ------------- | -------------- |
+| `LEGEND_PROFILES` | Leica Essential list class (CMOS entry) | `6.7` (6.7.000070.0, 6.7.000280.0) |
+| `STYLE_PROFILES` | Style list `s2.m` badge methods | `6.7` (`o`, `r`), `6.7.000710` (`l`, `p`) |
+| `ORIGINAL_SUPPORT_PROFILES` | Pro Mode "Original supported" check | `6.7` (`n9.g.I2`), `6.7.000710` (`n9.f.I2`) |
+| `PORTRAIT_EV_PROFILES` | `DataItemFeature` portrait EV check | `6.7` (`Te.b.d2`), `6.7.000710` (`Te.b.c2`), `6.8` (`Pe.b.k2`, 6.8.002090.2, from static code) |
+| `VALUE_LIST_FACTORY_CLASSES` | Camera Ring value list factory | `settings.h`, `settings.e` (6.7.000710.0) |
+
+The Leica UI name-style class (`fragment.G` up to 6.7.000500.0, a new class from 6.7.000710.0) and the mode order class (`v2.S`, `v2.M` from 6.7.000710.0) follow the same rule: both names are tried.
+
+When a new camera build moves something, add a row or a class name beside the old ones, find the new names by comparing the decompiled camera with the previous build, and leave the old entries and the `deoptimize` calls as they are. The `deoptimize` calls only apply to the 6.7.000710.0 layout, so older builds run exactly as before.
+
 ## How it works
 
 1. **Palette and Parameters.** The camera reads `camera.feature.styleVersion` through `android.os.SystemProperties` and builds the full Parameters list when it is 2 or more. The module returns 2 for that key when the real value is lower. The same effect without the module is `setprop camera.feature.styleVersion 2` as root, which resets on reboot.

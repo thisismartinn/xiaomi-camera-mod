@@ -45,6 +45,19 @@ import io.github.libxposed.api.XposedModule;
 // Each part is independent; one that does not fit the camera build is skipped and logged.
 public class ModuleMain extends XposedModule {
     private static final String TAG = "HyperCameraMod";
+
+    // Event messages (they repeat on every list build or screen open) are logged only the first
+    // few times; hook results and failures are always logged.
+    private static final int LOG_FEW = 6;
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>
+            logCounts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void logFew(String key, java.util.function.Supplier<String> message) {
+        if (logCounts.computeIfAbsent(key, k -> new java.util.concurrent.atomic.AtomicInteger())
+                .incrementAndGet() <= LOG_FEW) {
+            log(Log.INFO, TAG, message.get());
+        }
+    }
     private static final String CAMERA_PACKAGE = "com.android.camera";
 
     // 1. Palette and Parameters
@@ -278,7 +291,8 @@ public class ModuleMain extends XposedModule {
         ViewGroup.LayoutParams indicatorParams = indicator.getLayoutParams();
         indicatorParams.width = tab + Math.round(TAB_INDICATOR_EXTRA_DP * density);
         indicator.setLayoutParams(indicatorParams);
-        log(Log.INFO, TAG, "filter edit tabs widened to " + Math.round(tab * 2 / density) + " dp");
+        final long dp = Math.round(tab * 2 / density);
+        logFew("L281", () -> "filter edit tabs widened to " + dp + " dp");
     }
 
     // ---- 1b2. Presets in the Leica UI's filter strip ---------------------------------------------
@@ -721,7 +735,7 @@ public class ModuleMain extends XposedModule {
                             icon.setInt(entry, ASSET_ICON_BASE | 1);
                             textIcon.setInt(entry, ASSET_ICON_BASE | 2);
                             items.add(Math.min(1, items.size()), entry);   // after M3, before M9
-                            log(Log.INFO, TAG, "added the M10R (CMOS) style to the Leica Essential list");
+                            logFew("L724", () -> "added the M10R (CMOS) style to the Leica Essential list");
                         }
                     } catch (Throwable t) {
                         log(Log.ERROR, TAG, "could not add the M10R style", t);
@@ -871,7 +885,7 @@ public class ModuleMain extends XposedModule {
                                 for (Field f : images) {
                                     f.setInt(original, badge);
                                 }
-                                log(Log.INFO, TAG, "gave the Original colour style its own Leica UI badge");
+                                logFew("L874", () -> "gave the Original colour style its own Leica UI badge");
                             }
                         }
                     } catch (Throwable t) {

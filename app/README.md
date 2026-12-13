@@ -37,6 +37,8 @@ The module does not check the camera's version number. It looks at the camera's 
 | 6.8.002230 | 6.8.002230.0 | HyperOS 4 | Added from static layout. |
 | 6.4 | 6.4.000430.0 | HyperOS 3 (Xiaomi 14 Ultra / 14 Pro) | Tested: standard UI filter panel (4 legacy films). |
 
+Older builds stay supported: every profile in `PROFILES` is kept, and a new camera build adds a profile beside the old ones. To add one, compare the decompiled camera with the previous build, find the moved classes and methods, add the profile, and leave the existing ones untouched. The filter component class is `w2.P` up to 6.7.000500.0 and `w2.O` from 6.7.000710.0; the module tries both.
+
 Other builds, such as one from another HyperOS release, may work if their filter code is unchanged, but only the profiles above are known. Camera 6.4 keeps its 4-film set (`R600`, `P100F`, `F-50`, `KC64`) because its filter enum predates the full 79–90 range.
 
 ### When the camera's filter code is different
