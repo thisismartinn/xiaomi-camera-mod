@@ -1044,6 +1044,12 @@ public class ModuleMain extends XposedModule {
             // Camera 6.7.000710.0
             "com.android.camera.fragment.settings.e",
     };
+    // Callers of the portrait EV check (Te.b.c2 is tiny, so ART can inline it past the hook once
+    // they are compiled): the ring/grip scroll handler and the EV availability check, the
+    // portrait module and the Retain EV settings screen.
+    private static final String[] PORTRAIT_EV_CALLER_CLASSES_710 = {
+            "s2.D0", "t6.V0", "com.android.camera.features.mode.portrait.PortraitModule",
+            "com.android.camera.fragment.settings.common.RetainCameraStatusFragment"};
     private static final String RING_PORTRAIT_KEY = "pref_camera_handle_ring_function_mode_171";
     private static final String RING_PHOTO_KEY = "pref_camera_handle_ring_function_mode_163";
     private static final String ATTR_EV = "attr_ev";
@@ -1092,6 +1098,23 @@ public class ModuleMain extends XposedModule {
             });
             log(Log.INFO, TAG, stage + ": hooked " + profile.featureClass() + "."
                     + profile.portraitEvMethod() + "() [portrait EV, profile " + profile.name() + "]");
+            if (profile.name().equals("6.7.000710")) {
+                int deoptimized = 0;
+                for (String name : PORTRAIT_EV_CALLER_CLASSES_710) {
+                    try {
+                        for (Method m : Class.forName(name, false, loader).getDeclaredMethods()) {
+                            if (!Modifier.isAbstract(m.getModifiers())
+                                    && !Modifier.isNative(m.getModifiers()) && deoptimize(m)) {
+                                deoptimized++;
+                            }
+                        }
+                    } catch (Throwable t) {
+                        log(Log.WARN, TAG, "cannot deoptimize " + name + ": " + t);
+                    }
+                }
+                log(Log.INFO, TAG, "deoptimized " + deoptimized
+                        + " callers of portrait EV so the hook is not inlined away");
+            }
             return true;
         } catch (Throwable t) {
             log(Log.WARN, TAG, stage + ": failed to hook " + profile.featureClass() + "."
