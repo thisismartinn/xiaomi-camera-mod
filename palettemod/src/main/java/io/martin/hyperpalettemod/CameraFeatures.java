@@ -67,6 +67,9 @@ final class CameraFeatures {
             new SaveProfile("6.7", "n7.f", "c", "W8.e", "e"),
     };
 
+    // Long edge of the filtered quick-view JPEG; the real photo replaces it within a second or two.
+    private static final int QUICK_VIEW_EDGE = 1600;
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private final XposedModule module;
@@ -281,12 +284,14 @@ final class CameraFeatures {
                         boolean log = quickLogs.incrementAndGet() <= 24;
                         if (ReEditInjector.isJpeg(orig) && style != null
                                 && style.candyParam() != null) {
-                            byte[] filtered = OuterRenderer.filterRawJpeg(module,
-                                    probe.cameraLoader(), orig, style);
+                            long t0 = System.currentTimeMillis();
+                            byte[] filtered = OuterRenderer.filterQuickViewJpeg(module,
+                                    probe.cameraLoader(), orig, style, QUICK_VIEW_EDGE);
                             if (log) {
                                 module.log(Log.INFO, TAG, "quick-view file filtered (" + pathObj
                                         + "): " + orig.length + " -> "
-                                        + (filtered != null ? filtered.length : -1) + " bytes");
+                                        + (filtered != null ? filtered.length : -1) + " bytes in "
+                                        + (System.currentTimeMillis() - t0) + " ms");
                             }
                             if (filtered != null) {
                                 return chain.proceed(new Object[]{pathObj,
@@ -551,6 +556,7 @@ final class CameraFeatures {
             if (style == null || style.candyParam() == null) {
                 return exif;
             }
+            long t0 = System.currentTimeMillis();
             int soi = -1;
             for (int i = 8; i + 3 < exif.length; i++) {
                 if ((exif[i] & 0xFF) == 0xFF && (exif[i + 1] & 0xFF) == 0xD8
@@ -600,7 +606,8 @@ final class CameraFeatures {
             Arrays.fill(out, soi + best.length, eoi, (byte) 0);
             if (quickLogs.get() <= 24) {
                 module.log(Log.INFO, TAG, "quick image exif thumbnail filtered: " + room + " -> "
-                        + best.length + " bytes (padded)");
+                        + best.length + " bytes (padded) in " + (System.currentTimeMillis() - t0)
+                        + " ms");
             }
             return out;
         } catch (Throwable t) {

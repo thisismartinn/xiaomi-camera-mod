@@ -177,6 +177,46 @@ final class OuterRenderer {
 
     // Diagnostic only (0.4.8): one line per render with everything needed to judge resolution,
     // colour space, HDR gain map and memory use. Never throws.
+    // The quick-view JPEG Gallery paints first (replaced by the real photo about a second or two
+    // later): decoded at half size or less, filtered and re-encoded with the original headers.
+    static byte[] filterQuickViewJpeg(XposedModule module, ClassLoader cameraLoader, byte[] jpeg,
+                                      ParamProbe.CaptureStyle style, int maxEdge) {
+        if (cameraLoader == null || jpeg == null || style == null || style.candyParam() == null) {
+            return null;
+        }
+        Bitmap bitmap = null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, bounds);
+            int sample = 1;
+            while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxEdge) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inMutable = true;
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, opts);
+            if (bitmap == null) {
+                return null;
+            }
+            applyCandy(cameraLoader, bitmap, style.candyParam(), style.lutBitmaps());
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(jpeg.length / 3);
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                return null;
+            }
+            return ReEditInjector.withHeadersOf(jpeg, out.toByteArray());
+        } catch (Throwable t) {
+            module.log(Log.WARN, TAG, "quick-view JPEG not filtered: " + t);
+            return null;
+        } finally {
+            if (bitmap != null && !bitmap.isRecycled()) {
+                bitmap.recycle();
+            }
+        }
+    }
+
     // The portrait's raw image (a JPEG) with the look applied, for the Blur screen to render from.
     // Returns null when it cannot be done; the camera's raw image is then kept.
     static byte[] filterRawJpeg(XposedModule module, ClassLoader cameraLoader, byte[] rawJpeg,
