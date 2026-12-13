@@ -483,6 +483,7 @@ final class CameraFeatures {
                 return;
             }
             out.write(injected);
+            out.flush();
         } catch (IOException | RuntimeException e) {
             module.log(Log.ERROR, TAG, "writing the photo failed, putting the original back: " + e);
             try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
@@ -491,6 +492,33 @@ final class CameraFeatures {
                 }
             }
             throw new IOException("write failed", e);
+        }
+        refreshMedia(resolver, uri, app);
+    }
+
+    // The camera has already told MediaStore about the unfiltered file: the changed size and
+    // time must be announced, or Gallery and the camera thumbnail keep showing the old picture
+    // until they are restarted.
+    private void refreshMedia(ContentResolver resolver, Uri uri, Application app) {
+        try {
+            String path = null;
+            try (android.database.Cursor c = resolver.query(uri,
+                    new String[]{android.provider.MediaStore.MediaColumns.DATA}, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    path = c.getString(0);
+                }
+            }
+            if (path != null) {
+                //noinspection ResultOfMethodCallIgnored
+                new File(path).setLastModified(System.currentTimeMillis());
+                MediaScannerConnection.scanFile(app, new String[]{path}, null,
+                        (p, u) -> resolver.notifyChange(u != null ? u : uri, null));
+            } else {
+                resolver.notifyChange(uri, null);
+            }
+            module.log(Log.INFO, TAG, "media refreshed after write-back: " + uri);
+        } catch (Throwable t) {
+            module.log(Log.WARN, TAG, "media refresh failed: " + t);
         }
     }
 
