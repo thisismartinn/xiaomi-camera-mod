@@ -82,9 +82,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          **HyperPaletteMod 0.4.23** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+          **HyperPaletteMod 0.4.24** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
 
-          **New in 0.4.23:**
+          **New in 0.4.24:**
+          - Lighter first-frame filtering: the quick-view JPEG Gallery paints first is now filtered at 1600 px (about 65 ms instead of an estimated 150-300 ms) and the log shows the time each pass takes.
           - Clean-up: the diagnostic `DIAG ...` logging and the unused Exif-block helper are removed (less work and less log noise per shot). No behaviour change.
 
           **New in 0.4.22** (Camera 6.7.000710 — 17 Ultra):
