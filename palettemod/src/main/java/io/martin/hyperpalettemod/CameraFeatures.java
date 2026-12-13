@@ -507,7 +507,7 @@ final class CameraFeatures {
                             && config.cameraMode() != Settings.MODE_OFF
                             && config.cameraJavaFilter()
                             && chain.getArg(1) instanceof byte[] exif && exif.length > 8) {
-                        byte[] cleaned = stripQuickExif(exif);
+                        byte[] cleaned = stripQuickExif(filterExifThumbnail(exif));
                         module.log(Log.INFO, TAG, "quick image exif: " + exif.length + " -> "
                                 + (cleaned != null ? cleaned.length : -1) + " bytes, head="
                                 + java.util.HexFormat.of().formatHex(exif, 0, 8));
@@ -527,6 +527,71 @@ final class CameraFeatures {
     }
 
     private final AtomicInteger quickLogs = new AtomicInteger();
+
+    // The quick image's Exif carries a small JPEG thumbnail of the unfiltered shot, which Gallery
+    // paints before it decodes the image. Replace it, byte for byte the same length, with the
+    // filtered thumbnail (re-encoded to fit, zero padded).
+    private byte[] filterExifThumbnail(byte[] exif) {
+        try {
+            ParamProbe.CaptureStyle style = probe.peekStyle(3000);
+            if (style == null || style.candyParam() == null) {
+                return exif;
+            }
+            int soi = -1;
+            for (int i = 8; i + 3 < exif.length; i++) {
+                if ((exif[i] & 0xFF) == 0xFF && (exif[i + 1] & 0xFF) == 0xD8
+                        && (exif[i + 2] & 0xFF) == 0xFF) {
+                    soi = i;
+                    break;
+                }
+            }
+            if (soi < 0) {
+                return exif;
+            }
+            int eoi = -1;
+            for (int i = soi + 2; i + 1 < exif.length; i++) {
+                if ((exif[i] & 0xFF) == 0xFF && (exif[i + 1] & 0xFF) == 0xD9) {
+                    eoi = i + 2;
+                    break;
+                }
+            }
+            if (eoi < 0) {
+                return exif;
+            }
+            int room = eoi - soi;
+            Bitmap thumb = android.graphics.BitmapFactory.decodeByteArray(exif, soi, room);
+            if (thumb == null) {
+                return exif;
+            }
+            Bitmap filtered = OuterRenderer.filterBitmap(module, probe.cameraLoader(), thumb,
+                    style);
+            thumb.recycle();
+            if (filtered == null) {
+                return exif;
+            }
+            byte[] best = null;
+            for (int q = 92; q >= 40 && best == null; q -= 8) {
+                ByteArrayOutputStream jpg = new ByteArrayOutputStream(room);
+                filtered.compress(Bitmap.CompressFormat.JPEG, q, jpg);
+                if (jpg.size() <= room) {
+                    best = jpg.toByteArray();
+                }
+            }
+            filtered.recycle();
+            if (best == null) {
+                return exif;
+            }
+            byte[] out = Arrays.copyOf(exif, exif.length);
+            System.arraycopy(best, 0, out, soi, best.length);
+            Arrays.fill(out, soi + best.length, eoi, (byte) 0);
+            module.log(Log.INFO, TAG, "quick image exif thumbnail filtered: " + room + " -> "
+                    + best.length + " bytes (padded)");
+            return out;
+        } catch (Throwable t) {
+            module.log(Log.WARN, TAG, "exif thumbnail filter failed: " + t);
+            return exif;
+        }
+    }
 
     // The Exif item of the quick image: "Exif" + JPEG segments (APP1 Exif with the camera's
     // unfiltered IFD1 thumbnail, APP2 "XMTH" quick-view JPEG). Returns it without those, or null
