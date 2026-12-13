@@ -27,6 +27,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -496,13 +497,64 @@ final class CameraFeatures {
                     replaced.recycle();
                 }
             });
-            module.log(Log.INFO, TAG, "hooked the quick image save (v7.g + Im.d.e)");
+            // The Exif item of the quick image carries the camera's unfiltered thumbnail (and
+            // Xiaomi's XMTH quick-view JPEG): Gallery paints those first, then fades to the image.
+            Method addExif = Class.forName("Im.i", false, loader)
+                    .getDeclaredMethod("a", int.class, byte[].class);
+            module.hook(addExif).intercept(chain -> {
+                try {
+                    if (Boolean.TRUE.equals(inQuickSave.get())
+                            && config.cameraMode() != Settings.MODE_OFF
+                            && config.cameraJavaFilter()
+                            && chain.getArg(1) instanceof byte[] exif && exif.length > 8) {
+                        byte[] cleaned = stripQuickExif(exif);
+                        module.log(Log.INFO, TAG, "quick image exif: " + exif.length + " -> "
+                                + (cleaned != null ? cleaned.length : -1) + " bytes, head="
+                                + java.util.HexFormat.of().formatHex(exif, 0, 8));
+                        if (cleaned != null) {
+                            return chain.proceed(new Object[]{cleaned.length, cleaned});
+                        }
+                    }
+                } catch (Throwable t) {
+                    module.log(Log.WARN, TAG, "quick image exif cleanup failed: " + t);
+                }
+                return chain.proceed();
+            });
+            module.log(Log.INFO, TAG, "hooked the quick image save (v7.g + Im.d.e + Im.i.a)");
         } catch (Throwable t) {
             module.log(Log.WARN, TAG, "cannot hook the quick image save: " + t);
         }
     }
 
     private final AtomicInteger quickLogs = new AtomicInteger();
+
+    // The Exif bytes without the unfiltered embedded thumbnail, or null when not understood.
+    private static byte[] stripQuickExif(byte[] exif) {
+        boolean prefixed = exif[0] == 0 && exif[1] == 0 && exif[2] == 0 && (exif[3] & 0xFF) <= 16;
+        byte[] item;
+        int skip;
+        if (prefixed) {
+            item = exif;
+            skip = 0;
+        } else {
+            int tiffAt = (exif[0] == 'E' && exif[1] == 'x' && exif[2] == 'i' && exif[3] == 'f')
+                    ? 6 : 0;
+            boolean tiff = (exif[tiffAt] == 'I' && exif[tiffAt + 1] == 'I')
+                    || (exif[tiffAt] == 'M' && exif[tiffAt + 1] == 'M');
+            if (!tiff) {
+                return null;
+            }
+            item = new byte[exif.length + 4];
+            item[3] = (byte) tiffAt;
+            System.arraycopy(exif, 0, item, 4, exif.length);
+            skip = 4;
+        }
+        byte[] out = ReEditInjector.stripExifThumbnail(item);
+        if (out == null) {
+            return null;
+        }
+        return skip == 0 ? out : Arrays.copyOfRange(out, skip, out.length);
+    }
 
     private void pushUiThumb(Bitmap uiThumb) {
         if (uiThumb == null || uiThumb.isRecycled()) {
