@@ -82,7 +82,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          **HyperPaletteMod 0.4.22** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+          **HyperPaletteMod 0.4.23** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+
+          **New in 0.4.23:**
+          - Clean-up: the diagnostic `DIAG ...` logging and the unused Exif-block helper are removed (less work and less log noise per shot). No behaviour change.
 
           **New in 0.4.22** (Camera 6.7.000710 — 17 Ultra):
           - **Instant filtered thumbnail and preview.** Everything Camera and Gallery show right after the shutter is now filtered: the round viewfinder thumbnail, the quick image Camera writes first (HEIC, filtered on its way into the encoder), the Exif thumbnail inside it and the separate quick-view JPEG Gallery paints first. No more unfiltered thumbnail or an unfiltered flash fading to the filtered photo, and Gallery refreshes the photo after the module rewrites it.

@@ -206,8 +206,6 @@ final class ParamProbe {
                 + "the HAL will filter the photo itself and Palette re-edit will not work");
     }
 
-    private final java.util.concurrent.atomic.AtomicInteger paramsLines =
-            new java.util.concurrent.atomic.AtomicInteger();
 
     private void dumpTag(Object tag) throws Exception {
         int camId = -1;
@@ -272,18 +270,6 @@ final class ParamProbe {
                     sb.append(f.getName()).append('=').append(v).append(' ');
                 }
             }
-        }
-        // Diagnostic (0.4.8): the JSON the camera hands to the HAL's render/heifedit plugins
-        // (filterScript, lutNames, isCustomLut, miCamStyle...), to see what the HAL could apply.
-        try {
-            if (paramsLines.incrementAndGet() <= 12) {
-                Object pv = tag.getClass().getMethod("getParams").invoke(tag);
-                String js = String.valueOf(pv);
-                module.log(Log.INFO, TAG, "DIAG render params (" + js.length() + " chars): "
-                        + (js.length() > 1500 ? js.substring(0, 1500) + "..." : js));
-            }
-        } catch (Throwable t) {
-            module.log(Log.INFO, TAG, "DIAG render params unavailable: " + t);
         }
         if (camId > 0 && genId > 0) {
             int mappedGenId = remapEditorFilterId(genId);
