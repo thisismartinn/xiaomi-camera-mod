@@ -96,6 +96,7 @@ final class CameraFeatures {
         probe.install(loader);
         installWriterHook(loader);
         installThumbnailHook(loader);
+        installGalleryLaunchProbe();
         for (SaveProfile profile : SAVE_PROFILES) {
             int hooks = 0;
             try {
@@ -428,6 +429,65 @@ final class CameraFeatures {
         } catch (Throwable t) {
             module.log(Log.WARN, TAG, "cannot hook FragmentBottomAction.updateThumbnail (A4.v1.v0): "
                     + t);
+        }
+    }
+
+    // Diagnostic (read only): what Camera hands to Gallery when the thumbnail is tapped, and what
+    // the photo's file looks like at that moment.
+    private void installGalleryLaunchProbe() {
+        try {
+            Method m = android.app.Activity.class.getDeclaredMethod("startActivityForResult",
+                    android.content.Intent.class, int.class, android.os.Bundle.class);
+            module.hook(m).intercept(chain -> {
+                try {
+                    if (chain.getArg(0) instanceof android.content.Intent it) {
+                        StringBuilder sb = new StringBuilder("launch: ").append(it);
+                        android.os.Bundle ex = it.getExtras();
+                        if (ex != null) {
+                            sb.append(" extras{");
+                            for (String k : ex.keySet()) {
+                                Object v = ex.get(k);
+                                sb.append(k).append('=');
+                                if (v instanceof Bitmap b) {
+                                    sb.append("Bitmap ").append(b.getWidth()).append('x')
+                                            .append(b.getHeight());
+                                } else if (v instanceof byte[] a) {
+                                    sb.append("bytes ").append(a.length);
+                                } else {
+                                    String t = String.valueOf(v);
+                                    sb.append(t.length() > 120 ? t.substring(0, 120) : t);
+                                }
+                                sb.append("; ");
+                            }
+                            sb.append('}');
+                        }
+                        android.net.Uri d = it.getData();
+                        if (d != null) {
+                            Application app = currentApplication();
+                            try (android.database.Cursor c = app.getContentResolver().query(d,
+                                    new String[]{"_data", "_size", "date_modified", "is_pending"},
+                                    null, null, null)) {
+                                if (c != null && c.moveToFirst()) {
+                                    String path = c.getString(0);
+                                    sb.append(" row{").append(path).append(" size=")
+                                            .append(c.getLong(1)).append(" mod=")
+                                            .append(c.getLong(2)).append(" pending=")
+                                            .append(c.getInt(3)).append(" onDisk=")
+                                            .append(new File(path).length()).append('}');
+                                }
+                            } catch (Throwable t) {
+                                sb.append(" row? ").append(t);
+                            }
+                        }
+                        module.log(Log.INFO, TAG, sb.toString());
+                    }
+                } catch (Throwable ignored) {
+                }
+                return chain.proceed();
+            });
+            module.log(Log.INFO, TAG, "probing Activity launches (read only)");
+        } catch (Throwable t) {
+            module.log(Log.WARN, TAG, "cannot probe Activity launches: " + t);
         }
     }
 
