@@ -98,6 +98,7 @@ final class CameraFeatures {
         installWriterHook(loader);
         installThumbnailHook(loader);
         installGalleryLaunchProbe();
+        installAddImageProbe(loader);
         for (SaveProfile profile : SAVE_PROFILES) {
             int hooks = 0;
             try {
@@ -430,6 +431,67 @@ final class CameraFeatures {
         } catch (Throwable t) {
             module.log(Log.WARN, TAG, "cannot hook FragmentBottomAction.updateThumbnail (A4.v1.v0): "
                     + t);
+        }
+    }
+
+    // Diagnostic (read only): Storage.addImage(..., ByteBuffer, ...) is where Camera may write the
+    // quick image into a new MediaStore row; log what it carries.
+    private void installAddImageProbe(ClassLoader loader) {
+        try {
+            for (String cn : new String[]{"n7.K", "n7.M"}) {
+                Class<?> c;
+                try {
+                    c = Class.forName(cn, false, loader);
+                } catch (ClassNotFoundException e) {
+                    continue;
+                }
+                for (Method m : c.getDeclaredMethods()) {
+                    Class<?>[] p = m.getParameterTypes();
+                    if (m.getName().equals("b") && p.length == 18 && p[5] == ByteBuffer.class) {
+                        module.hook(m).intercept(chain -> {
+                            try {
+                                if (chain.getArg(5) instanceof ByteBuffer bb) {
+                                    ByteBuffer d = bb.duplicate();
+                                    byte[] head = new byte[Math.min(16, d.remaining())];
+                                    d.get(head);
+                                    module.log(Log.INFO, TAG, "addImage: name=" + chain.getArg(1)
+                                            + " bytes=" + bb.remaining() + " head="
+                                            + java.util.HexFormat.of().formatHex(head));
+                                } else {
+                                    module.log(Log.INFO, TAG, "addImage: name=" + chain.getArg(1)
+                                            + " no data");
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            return chain.proceed();
+                        });
+                        module.log(Log.INFO, TAG, "probing " + cn + ".b (addImage, read only)");
+                    }
+                }
+            }
+            // The parallel save into the already inserted row: Storage.L(..., Hw.o writer, ...).
+            for (String cn : new String[]{"n7.K", "n7.M"}) {
+                Class<?> c;
+                try {
+                    c = Class.forName(cn, false, loader);
+                } catch (ClassNotFoundException e) {
+                    continue;
+                }
+                for (Method m : c.getDeclaredMethods()) {
+                    if (m.getName().equals("L") && m.getParameterCount() == 8) {
+                        module.hook(m).intercept(chain -> {
+                            long t0 = System.currentTimeMillis();
+                            Object r = chain.proceed();
+                            module.log(Log.INFO, TAG, "Storage.L finished (" + chain.getArg(2)
+                                    + ") in " + (System.currentTimeMillis() - t0) + " ms");
+                            return r;
+                        });
+                        module.log(Log.INFO, TAG, "probing " + cn + ".L (parallel save, read only)");
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            module.log(Log.WARN, TAG, "cannot probe addImage: " + t);
         }
     }
 
