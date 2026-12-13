@@ -82,13 +82,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          **HyperPaletteMod 0.4.8** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+          **HyperPaletteMod 0.4.22** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
 
-          **New in 0.4.8:**
+          **New in 0.4.22** (Camera 6.7.000710 — 17 Ultra):
+          - **Instant filtered thumbnail and preview.** Everything Camera and Gallery show right after the shutter is now filtered: the round viewfinder thumbnail, the quick image Camera writes first (HEIC, filtered on its way into the encoder), the Exif thumbnail inside it and the separate quick-view JPEG Gallery paints first. No more unfiltered thumbnail or an unfiltered flash fading to the filtered photo, and Gallery refreshes the photo after the module rewrites it.
+          - The camera's save and thumbnail classes were renamed in 6.7.000710 (`Hw.o` writer, `n7.K` storage, `A4.q1` thumbnail, `n9.v0` request builder); the module finds them by shape, so 6.7.000500 still works.
+          - **Palette is no longer baked in by the camera's HAL again.** On 6.7.000710 the hook that makes the HAL leave the photo unfiltered was not attached, so the HAL baked the look in, the file doubled in size and Palette could not re-edit it. Fixed: with "Non-destructive Palette re-edit" on the photo is rendered by the module (embedded original is unfiltered); with it off the camera behaves like stock, regular file size.
+          - **Portrait:** the Blur screen renders from the portrait's raw image, which is now filtered too, so the look no longer disappears after adjusting the blur. (Palette re-edit on portraits is not working yet.)
+          - Skips the camera's 16 MiB placeholder and waits for a stable file before writing back (0.4.8), plus diagnostic lines in the log.
+
+          **Earlier — 0.4.8:**
           - The camera first writes a 30 MiB placeholder (a 12 MP quick image) and then replaces it with the real photo. The photo watcher now waits until the file has stopped changing for about a second, skips that placeholder, and does not write back if the camera changed the file while it was rendered. Fewer wasted renders and no race with the camera's final write.
           - Diagnostic lines (`DIAG ...`) in the log: render size, colour space, HDR gain map and the camera's render parameters.
 
-          **New in 0.4.7:**
+          **Earlier — 0.4.7:**
           - Portrait photos saved with Palette/filters can open **Blur** again ("Can't adjust the blur on this photo"). The re-render used to drop the depth data (portrait XMP, Xiaomi APP3/APP4 segments and the raw + depth map appended at the end of the file); it is now carried over from the original photo. Non-portrait photos are unchanged. JPEG only; HEIC portraits are not handled yet.
 
           **New in 0.4.6** (Media Editor 2.10.43.3.4):
