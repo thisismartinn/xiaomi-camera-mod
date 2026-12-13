@@ -528,32 +528,63 @@ final class CameraFeatures {
 
     private final AtomicInteger quickLogs = new AtomicInteger();
 
-    // The Exif bytes without the unfiltered embedded thumbnail, or null when not understood.
+    // The Exif item of the quick image: "Exif" + JPEG segments (APP1 Exif with the camera's
+    // unfiltered IFD1 thumbnail, APP2 "XMTH" quick-view JPEG). Returns it without those, or null
+    // when it is not in that layout.
     private static byte[] stripQuickExif(byte[] exif) {
-        boolean prefixed = exif[0] == 0 && exif[1] == 0 && exif[2] == 0 && (exif[3] & 0xFF) <= 16;
-        byte[] item;
-        int skip;
-        if (prefixed) {
-            item = exif;
-            skip = 0;
-        } else {
-            int tiffAt = (exif[0] == 'E' && exif[1] == 'x' && exif[2] == 'i' && exif[3] == 'f')
-                    ? 6 : 0;
-            boolean tiff = (exif[tiffAt] == 'I' && exif[tiffAt + 1] == 'I')
-                    || (exif[tiffAt] == 'M' && exif[tiffAt + 1] == 'M');
-            if (!tiff) {
-                return null;
-            }
-            item = new byte[exif.length + 4];
-            item[3] = (byte) tiffAt;
-            System.arraycopy(exif, 0, item, 4, exif.length);
-            skip = 4;
-        }
-        byte[] out = ReEditInjector.stripExifThumbnail(item);
-        if (out == null) {
+        if (exif.length < 12 || (exif[4] & 0xFF) != 0xFF) {
             return null;
         }
-        return skip == 0 ? out : Arrays.copyOfRange(out, skip, out.length);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(exif.length);
+        out.write(exif, 0, 4);
+        int pos = 4;
+        boolean changed = false;
+        while (pos + 4 <= exif.length && (exif[pos] & 0xFF) == 0xFF) {
+            int marker = exif[pos + 1] & 0xFF;
+            int len = ((exif[pos + 2] & 0xFF) << 8) | (exif[pos + 3] & 0xFF);
+            int end = pos + 2 + len;
+            if (marker == 0xDA || len < 2 || end > exif.length) {
+                break;
+            }
+            byte[] seg = Arrays.copyOfRange(exif, pos, end);
+            boolean drop = false;
+            if (marker == 0xE2 && seg.length >= 8 && seg[4] == 'X' && seg[5] == 'M'
+                    && seg[6] == 'T' && seg[7] == 'H') {
+                drop = true;
+            } else if (marker == 0xE1 && seg.length > 20 && seg[4] == 'E' && seg[5] == 'x') {
+                int t = 10;   // TIFF header: marker(2) + length(2) + "Exif\0\0"(6)
+                boolean be = seg[t] == 'M';
+                if ((be || seg[t] == 'I') && t + 8 <= seg.length) {
+                    int ifd0 = t + u32(seg, t + 4, be);
+                    if (ifd0 > 0 && ifd0 + 2 <= seg.length) {
+                        int n = u16(seg, ifd0, be);
+                        int next = ifd0 + 2 + n * 12;
+                        if (next + 4 <= seg.length && u32(seg, next, be) != 0) {
+                            seg[next] = seg[next + 1] = seg[next + 2] = seg[next + 3] = 0;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if (drop) {
+                changed = true;
+            } else {
+                out.write(seg, 0, seg.length);
+            }
+            pos = end;
+        }
+        out.write(exif, pos, exif.length - pos);
+        return changed ? out.toByteArray() : exif;
+    }
+
+    private static int u16(byte[] b, int at, boolean be) {
+        return be ? ((b[at] & 0xFF) << 8) | (b[at + 1] & 0xFF)
+                : ((b[at + 1] & 0xFF) << 8) | (b[at] & 0xFF);
+    }
+
+    private static int u32(byte[] b, int at, boolean be) {
+        return be ? (u16(b, at, true) << 16) | u16(b, at + 2, true)
+                : (u16(b, at + 2, false) << 16) | u16(b, at, false);
     }
 
     private void pushUiThumb(Bitmap uiThumb) {
