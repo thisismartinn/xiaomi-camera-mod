@@ -97,8 +97,7 @@ final class CameraFeatures {
         probe.install(loader);
         installWriterHook(loader);
         installThumbnailHook(loader);
-        installGalleryLaunchProbe();
-        installAddImageProbe(loader);
+        installQuickImageHook(loader);
         for (SaveProfile profile : SAVE_PROFILES) {
             int hooks = 0;
             try {
@@ -434,145 +433,95 @@ final class CameraFeatures {
         }
     }
 
-    // Diagnostic (read only): Storage.addImage(..., ByteBuffer, ...) is where Camera may write the
-    // quick image into a new MediaStore row; log what it carries.
-    private void installAddImageProbe(ClassLoader loader) {
+    // Storage.A(Context, ByteBuffer, path, Uri, paddedSize) writes the quick image Camera shows
+    // right after the shutter (padded to a fixed size, later replaced by the real photo). In
+    // stock Camera the HAL has already filtered it; here it arrives unfiltered, and Gallery shows
+    // it when the thumbnail is tapped early. Filter it on its way to the file.
+    private void installQuickImageHook(ClassLoader loader) {
         try {
+            Method quick = null;
             for (String cn : new String[]{"n7.K", "n7.M"}) {
-                Class<?> c;
                 try {
-                    c = Class.forName(cn, false, loader);
-                } catch (ClassNotFoundException e) {
-                    continue;
-                }
-                for (Method m : c.getDeclaredMethods()) {
-                    Class<?>[] p = m.getParameterTypes();
-                    if (m.getName().equals("b") && p.length == 18 && p[5] == ByteBuffer.class) {
-                        module.hook(m).intercept(chain -> {
-                            try {
-                                if (chain.getArg(5) instanceof ByteBuffer bb) {
-                                    ByteBuffer d = bb.duplicate();
-                                    byte[] head = new byte[Math.min(16, d.remaining())];
-                                    d.get(head);
-                                    module.log(Log.INFO, TAG, "addImage: name=" + chain.getArg(1)
-                                            + " bytes=" + bb.remaining() + " head="
-                                            + java.util.HexFormat.of().formatHex(head));
-                                } else {
-                                    module.log(Log.INFO, TAG, "addImage: name=" + chain.getArg(1)
-                                            + " no data");
-                                }
-                            } catch (Throwable ignored) {
-                            }
-                            return chain.proceed();
-                        });
-                        module.log(Log.INFO, TAG, "probing " + cn + ".b (addImage, read only)");
-                    }
-                }
-            }
-            // The parallel save into the already inserted row: Storage.L(..., Hw.o writer, ...).
-            for (String cn : new String[]{"n7.K", "n7.M"}) {
-                Class<?> c;
-                try {
-                    c = Class.forName(cn, false, loader);
-                } catch (ClassNotFoundException e) {
-                    continue;
-                }
-                for (Method m : c.getDeclaredMethods()) {
-                    if (m.getName().equals("L") && m.getParameterCount() == 8) {
-                        module.hook(m).intercept(chain -> {
-                            long t0 = System.currentTimeMillis();
-                            Object r = chain.proceed();
-                            module.log(Log.INFO, TAG, "Storage.L finished (" + chain.getArg(2)
-                                    + ") in " + (System.currentTimeMillis() - t0) + " ms");
-                            return r;
-                        });
-                        module.log(Log.INFO, TAG, "probing " + cn + ".L (parallel save, read only)");
-                    }
-                }
-            }
-        } catch (Throwable t) {
-            module.log(Log.WARN, TAG, "cannot probe addImage: " + t);
-        }
-    }
-
-    private static boolean isPlaceholderSize(long length) {
-        return length >= (16L << 20) && (length & ((1L << 20) - 1)) == 0;
-    }
-
-    // Camera opens Gallery on the photo's MediaStore uri as soon as the thumbnail is tapped, while
-    // the file is still the fixed-size placeholder holding the unfiltered quick image (the real,
-    // filtered photo is written about two seconds after the shutter). Gallery shows that image
-    // first. So the launch is held back until the file is the real photo (at most 4 s), then sent
-    // unchanged.
-    private final java.util.concurrent.atomic.AtomicBoolean launchBypass =
-            new java.util.concurrent.atomic.AtomicBoolean();
-
-    private void installGalleryLaunchProbe() {
-        try {
-            Method m = android.app.Activity.class.getDeclaredMethod("startActivityForResult",
-                    android.content.Intent.class, int.class, android.os.Bundle.class);
-            m.setAccessible(true);
-            module.hook(m).intercept(chain -> {
-                try {
-                    if (!launchBypass.get() && config.cameraMode() != Settings.MODE_OFF
-                            && chain.getArg(0) instanceof android.content.Intent it
-                            && "com.miui.gallery".equals(it.getPackage())
-                            && "com.android.camera.action.REVIEW".equals(it.getAction())
-                            && it.getData() != null
-                            && chain.getThisObject() instanceof android.app.Activity act) {
-                        Application app = currentApplication();
-                        String path = null;
-                        try (android.database.Cursor c = app.getContentResolver().query(
-                                it.getData(), new String[]{"_data"}, null, null, null)) {
-                            if (c != null && c.moveToFirst()) {
-                                path = c.getString(0);
-                            }
+                    for (Method m : Class.forName(cn, false, loader).getDeclaredMethods()) {
+                        Class<?>[] p = m.getParameterTypes();
+                        if (m.getName().equals("A") && p.length == 5 && p[0] == Context.class
+                                && p[1] == ByteBuffer.class && p[2] == String.class
+                                && p[3] == Uri.class && p[4] == int.class) {
+                            quick = m;
                         }
-                        if (path != null && isPlaceholderSize(new File(path).length())) {
-                            final File file = new File(path);
-                            final Object[] args = {chain.getArg(0), chain.getArg(1),
-                                    chain.getArg(2)};
-                            module.log(Log.INFO, TAG, "gallery launch held: " + file.getName()
-                                    + " is still the placeholder");
-                            Runnable wait = () -> {
-                                long end = System.currentTimeMillis() + 4000;
-                                try {
-                                    while (System.currentTimeMillis() < end
-                                            && isPlaceholderSize(file.length())) {
-                                        Thread.sleep(60);
-                                    }
-                                    Thread.sleep(150);   // let the media scan catch up
-                                } catch (InterruptedException ignored) {
-                                }
-                                MAIN.post(() -> {
-                                    module.log(Log.INFO, TAG, "gallery launch sent: "
-                                            + file.getName() + " is " + file.length() + " bytes");
-                                    launchBypass.set(true);
-                                    try {
-                                        m.invoke(act, args);
-                                    } catch (Throwable t) {
-                                        module.log(Log.WARN, TAG, "held launch failed: " + t);
-                                    } finally {
-                                        launchBypass.set(false);
-                                    }
-                                });
-                            };
-                            Thread waiter = new Thread(wait, "HyperPaletteMod-launch");
-                            waiter.setDaemon(true);
-                            waiter.start();
-                            return null;
+                    }
+                } catch (ClassNotFoundException ignored) {
+                }
+            }
+            if (quick == null) {
+                throw new NoSuchMethodException("Storage.A(Context, ByteBuffer, String, Uri, int)");
+            }
+            module.hook(quick).intercept(chain -> {
+                try {
+                    Object bufObj = chain.getArg(1);
+                    Object pathObj = chain.getArg(2);
+                    if (config.cameraMode() != Settings.MODE_OFF && config.cameraJavaFilter()
+                            && bufObj instanceof ByteBuffer bb && pathObj instanceof String path
+                            && isSupportedPhotoName(path)) {
+                        ByteBuffer dup = bb.duplicate();
+                        dup.position(0);
+                        byte[] orig = new byte[dup.limit()];
+                        dup.get(orig);
+                        byte[] filtered = filterQuickImage(orig, path);
+                        if (filtered != null) {
+                            Object[] args = new Object[5];
+                            for (int i = 0; i < 5; i++) {
+                                args[i] = chain.getArg(i);
+                            }
+                            args[1] = ByteBuffer.wrap(filtered);
+                            return chain.proceed(args);
                         }
                     }
                 } catch (Throwable t) {
-                    module.log(Log.WARN, TAG, "gallery launch check failed: " + t);
+                    module.log(Log.WARN, TAG, "quick image hook failed, saving it as is: " + t);
                 }
                 return chain.proceed();
             });
-            module.log(Log.INFO, TAG, "hooked Activity.startActivityForResult (hold the Gallery "
-                    + "launch while the photo is a placeholder)");
+            module.log(Log.INFO, TAG, "hooked Storage.A (quick image written right after the shot)");
         } catch (Throwable t) {
-            module.log(Log.WARN, TAG, "cannot hook Activity launches: " + t);
+            module.log(Log.WARN, TAG, "cannot hook Storage.A (quick image): " + t);
         }
+    }
+
+    private final AtomicInteger quickLogs = new AtomicInteger();
+
+    // The quick image with the camera's filter applied, in the same format, or null to leave it.
+    private byte[] filterQuickImage(byte[] file, String path) {
+        boolean jpeg = ReEditInjector.isJpeg(file);
+        if (!jpeg && !ReEditInjector.isHeic(file)) {
+            return null;
+        }
+        boolean log = quickLogs.incrementAndGet() <= 12;
+        int cameraFilter = ReEditInjector.cameraFilterId(file);
+        ParamProbe.CaptureStyle style = probe.peekStyle(6000);
+        if (ReEditInjector.hasEdit(file) || cameraFilter == ReEditInjector.FILTER_STANDARD
+                || style == null || style.candyParam() == null) {
+            if (log) {
+                module.log(Log.INFO, TAG, "quick image left as it is (" + path + ", "
+                        + file.length + " bytes, camera filter " + cameraFilter + ", style="
+                        + (style != null) + ")");
+            }
+            return null;
+        }
+        long t0 = System.currentTimeMillis();
+        OuterRenderer.Result rendered = jpeg
+                ? OuterRenderer.renderJpeg(module, probe.cameraLoader(), file, style, path)
+                : OuterRenderer.render(module, currentApplication(), probe.cameraLoader(), file,
+                style, path);
+        if (rendered == null) {
+            return null;
+        }
+        if (log) {
+            module.log(Log.INFO, TAG, "quick image filtered (" + path + "): " + file.length
+                    + " -> " + rendered.heic().length + " bytes in "
+                    + (System.currentTimeMillis() - t0) + " ms");
+        }
+        return rendered.heic();
     }
 
     private void pushUiThumb(Bitmap uiThumb) {

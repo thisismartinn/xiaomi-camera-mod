@@ -38,6 +38,8 @@ final class ParamProbe {
     private final ConcurrentHashMap<Integer, CaptureStyle> styleMap = new ConcurrentHashMap<>();
     private volatile CaptureStyle latestStyle;
     private volatile long latestStyleMs;
+    private volatile CaptureStyle recentStyle;   // like latestStyle, but never consumed
+    private volatile long recentStyleMs;
     private volatile ClassLoader cameraLoader;
     private volatile String last;
 
@@ -54,6 +56,11 @@ final class ParamProbe {
     // or null if not seen yet.
     CaptureStyle styleFor(int cameraFilterId) {
         return styleMap.get(cameraFilterId);
+    }
+
+    CaptureStyle peekStyle(long maxAgeMs) {
+        CaptureStyle s = recentStyle;
+        return s != null && (System.currentTimeMillis() - recentStyleMs) <= maxAgeMs ? s : null;
     }
 
     synchronized CaptureStyle consumeThumbStyle(long maxAgeMs) {
@@ -287,7 +294,10 @@ final class ParamProbe {
             styleMap.put(camId, next);
             latestStyle = next;
             latestStyleMs = System.currentTimeMillis();
+            recentStyle = next;
+            recentStyleMs = latestStyleMs;
         } else {
+            recentStyle = null;
             latestStyle = null;
             latestStyleMs = 0;
         }
