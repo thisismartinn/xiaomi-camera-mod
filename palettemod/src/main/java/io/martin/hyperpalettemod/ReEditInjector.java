@@ -947,6 +947,9 @@ final class ReEditInjector {
         byte[] srcExif = null;
         byte[] srcXmp = null;
         List<byte[]> srcIcc = new ArrayList<>();
+        // Xiaomi's own APP3/APP4 segments (algorithm data) of a portrait photo, kept for Blur.
+        List<byte[]> srcXiaomi = new ArrayList<>();
+        List<Integer> srcXiaomiMarkers = new ArrayList<>();
         int pos = 2;
         while (pos + 4 <= sourceJpeg.length) {
             while (pos < sourceJpeg.length && (sourceJpeg[pos] & 0xFF) != 0xFF) {
@@ -985,6 +988,9 @@ final class ReEditInjector {
                 if (startsWith(sourceJpeg, payloadStart, payloadLen, JPEG_ICC_HDR)) {
                     srcIcc.add(Arrays.copyOfRange(sourceJpeg, payloadStart, payloadStart + payloadLen));
                 }
+            } else if (marker == 0xE3 || marker == 0xE4) {
+                srcXiaomi.add(Arrays.copyOfRange(sourceJpeg, payloadStart, payloadStart + payloadLen));
+                srcXiaomiMarkers.add(marker);
             }
             pos += segLen;
         }
@@ -1006,8 +1012,42 @@ final class ReEditInjector {
 
         byte[] edit = buildEdit(sourceJpeg, editorFilterId, progress, nativeStyle, styleAdjust);
         byte[] baseXmp = outerHdrXmp != null ? outerHdrXmp : srcXmp;
-        byte[] xmpBody = baseXmp != null ? mergeXmp(baseXmp, edit.length, edit.length)
-                : newXmp(edit.length, edit.length);
+
+        // A portrait photo keeps the data the editor's Blur screen reads: the depth description
+        // and bokeh settings in the XMP (MiCamera:XMPMeta, MiCamBokeh:*), Xiaomi's APP3/APP4
+        // segments, and a trailer (raw image + depth map, rawlength + depthlength bytes) at the end
+        // of the file. The re-render drops all three, so they are copied from the source file.
+        // The trailer goes after the re-edit data, the layout of the camera's own files.
+        byte[] trailer = new byte[0];
+        String portraitXmp = null;
+        if (srcXmp != null) {
+            String srcText = new String(srcXmp, StandardCharsets.UTF_8);
+            portraitXmp = portraitDescriptions(srcText);
+            int trailerLength = portraitTrailerLength(srcText);
+            if (portraitXmp != null && trailerLength > 0 && trailerLength < sourceJpeg.length) {
+                trailer = Arrays.copyOfRange(sourceJpeg, sourceJpeg.length - trailerLength,
+                        sourceJpeg.length);
+            }
+        }
+        byte[] xmpBody = baseXmp != null
+                ? mergeXmp(baseXmp, edit.length + trailer.length, edit.length)
+                : newXmp(edit.length + trailer.length, edit.length);
+        if (portraitXmp != null && trailer.length > 0) {
+            byte[] withPortrait = addPortraitXmp(xmpBody, portraitXmp);
+            if (JPEG_XMP_HDR.length + withPortrait.length + 2 <= 0xFFFF) {
+                xmpBody = withPortrait;
+            } else {
+                // Too big for one APP1 segment: leave the portrait data out entirely.
+                trailer = new byte[0];
+                xmpBody = baseXmp != null ? mergeXmp(baseXmp, edit.length, edit.length)
+                        : newXmp(edit.length, edit.length);
+                srcXiaomi.clear();
+                srcXiaomiMarkers.clear();
+            }
+        } else {
+            srcXiaomi.clear();
+            srcXiaomiMarkers.clear();
+        }
         if (JPEG_XMP_HDR.length + xmpBody.length + 2 > 0xFFFF) {
             throw new IOException("XMP APP1 exceeds 64 KB JPEG segment limit");
         }
@@ -1028,6 +1068,9 @@ final class ReEditInjector {
             if (icc.length + 2 <= 0xFFFF) {
                 writeJpegSegment(out, 0xE2, icc);
             }
+        }
+        for (int k = 0; k < srcXiaomi.size(); k++) {
+            writeJpegSegment(out, srcXiaomiMarkers.get(k), srcXiaomi.get(k));
         }
 
         // Copy image body from outerJpeg, skipping its APP0/APP1 and non-MPF APP2 segments so we
@@ -1081,11 +1124,62 @@ final class ReEditInjector {
         }
 
         out.write(edit);
+        out.write(trailer);
         byte[] result = out.toByteArray();
         if (!hasJpegEdit(result)) {
             throw new IOException("verification failed: micamedit XMP not found in output JPEG");
         }
         return result;
+    }
+
+    // The two XMP descriptions a portrait photo carries for the Blur screen (MiCamera:XMPMeta with
+    // the depthmap record, and MiCamBokeh:*), or null when the photo is not a portrait.
+    private static String portraitDescriptions(String xmp) {
+        if (!xmp.contains("MiCamera:XMPMeta") || !xmp.contains("depthmap")) {
+            return null;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("<rdf:Description\\b(?:(?!</rdf:Description>|/>).)*?(?:/>|</rdf:Description>)",
+                        java.util.regex.Pattern.DOTALL)
+                .matcher(xmp);
+        StringBuilder sb = new StringBuilder();
+        int found = 0;
+        while (m.find()) {
+            String block = m.group();
+            if (block.contains("MiCamera:XMPMeta") || block.contains("MiCamBokeh:")) {
+                sb.append("    ").append(block).append('\n');
+                found++;
+            }
+        }
+        return found > 0 ? sb.toString() : null;
+    }
+
+    // rawlength + depthlength from the depthmap record: the size of the trailer at the end of the
+    // source file. 0 when it is not there.
+    private static int portraitTrailerLength(String xmp) {
+        java.util.regex.Matcher raw = java.util.regex.Pattern
+                .compile("rawlength=(?:&quot;|\")(\\d+)").matcher(xmp);
+        java.util.regex.Matcher depth = java.util.regex.Pattern
+                .compile("depthlength=(?:&quot;|\")(\\d+)").matcher(xmp);
+        if (!raw.find() || !depth.find()) {
+            return 0;
+        }
+        try {
+            long total = Long.parseLong(raw.group(1)) + Long.parseLong(depth.group(1));
+            return total > 0 && total < Integer.MAX_VALUE ? (int) total : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static byte[] addPortraitXmp(byte[] xmpBody, String descriptions) throws IOException {
+        String text = new String(xmpBody, StandardCharsets.UTF_8);
+        int close = text.lastIndexOf("</rdf:RDF>");
+        if (close < 0) {
+            throw new IOException("XMP has no rdf:RDF element");
+        }
+        return (text.substring(0, close) + descriptions + text.substring(close))
+                .getBytes(StandardCharsets.UTF_8);
     }
 
     private static byte[] extractUltraHdrXmp(byte[] jpeg) {

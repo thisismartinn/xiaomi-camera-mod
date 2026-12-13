@@ -82,7 +82,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          **HyperPaletteMod 0.4.6** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+          **HyperPaletteMod 0.4.7** — Palette for the **Media Editor** and **Camera**, with its own settings screen.
+
+          **New in 0.4.7:**
+          - Portrait photos saved with Palette/filters can open **Blur** again ("Can't adjust the blur on this photo"). The re-render used to drop the depth data (portrait XMP, Xiaomi APP3/APP4 segments and the raw + depth map appended at the end of the file); it is now carried over from the original photo. Non-portrait photos are unchanged. JPEG only; HEIC portraits are not handled yet.
 
           **New in 0.4.6** (Media Editor 2.10.43.3.4):
           - Fixes the missing **Edit (Palette) button** on the selected filter on 17 Ultra Leica Edition. The 0.4.5 bypass relied on hooking two tiny methods (`yi.p.a`, `tt.a.g`), which ART can inline into their callers after an app update, so the hooks were skipped. The callers (`e00.g.s`, `f00.t.s`, `i00.b.d0`) are now hooked and deoptimized as well, and `tt.a.g()` answers false while they run. Hook results are also written to logcat (`logcat | grep HyperPaletteMod`).
