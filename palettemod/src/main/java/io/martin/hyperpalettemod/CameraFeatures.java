@@ -433,96 +433,76 @@ final class CameraFeatures {
         }
     }
 
-    // Storage.A(Context, ByteBuffer, path, Uri, paddedSize) writes the quick image Camera shows
-    // right after the shutter (padded to a fixed size, later replaced by the real photo). In
+    // The quick image Camera writes right after the shutter (v7.g.saveToHeic in 6.7.000710): a
+    // HEIC encoded from a bitmap, padded to a fixed size and later replaced by the real photo. In
     // stock Camera the HAL has already filtered it; here it arrives unfiltered, and Gallery shows
-    // it when the thumbnail is tapped early. Filter it on its way to the file.
+    // it when the thumbnail is tapped early. The bitmap is filtered on its way into the HEIC
+    // encoder (Im.d.e(Bitmap)), only while v7.g.j is running on that thread.
+    private final ThreadLocal<Boolean> inQuickSave = new ThreadLocal<>();
+
     private void installQuickImageHook(ClassLoader loader) {
         try {
-            Method quick = null;
-            for (String cn : new String[]{"n7.K", "n7.M"}) {
-                try {
-                    for (Method m : Class.forName(cn, false, loader).getDeclaredMethods()) {
-                        Class<?>[] p = m.getParameterTypes();
-                        if (m.getName().equals("A") && p.length == 5 && p[0] == Context.class
-                                && p[1] == ByteBuffer.class && p[2] == String.class
-                                && p[3] == Uri.class && p[4] == int.class) {
-                            quick = m;
-                        }
-                    }
-                } catch (ClassNotFoundException ignored) {
+            Method save = null;
+            for (Method m : Class.forName("v7.g", false, loader).getDeclaredMethods()) {
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length == 2 && p[1] == java.io.FileDescriptor.class) {
+                    save = m;
                 }
             }
-            if (quick == null) {
-                throw new NoSuchMethodException("Storage.A(Context, ByteBuffer, String, Uri, int)");
+            Method addBitmap = Class.forName("Im.d", false, loader)
+                    .getDeclaredMethod("e", Bitmap.class);
+            if (save == null) {
+                throw new NoSuchMethodException("v7.g.j(task, FileDescriptor)");
             }
-            module.hook(quick).intercept(chain -> {
+            module.hook(save).intercept(chain -> {
+                inQuickSave.set(Boolean.TRUE);
                 try {
-                    Object bufObj = chain.getArg(1);
-                    Object pathObj = chain.getArg(2);
-                    if (config.cameraMode() != Settings.MODE_OFF && config.cameraJavaFilter()
-                            && bufObj instanceof ByteBuffer bb && pathObj instanceof String path
-                            && isSupportedPhotoName(path)) {
-                        ByteBuffer dup = bb.duplicate();
-                        dup.position(0);
-                        byte[] orig = new byte[dup.limit()];
-                        dup.get(orig);
-                        byte[] filtered = filterQuickImage(orig, path);
-                        if (filtered != null) {
-                            Object[] args = new Object[5];
-                            for (int i = 0; i < 5; i++) {
-                                args[i] = chain.getArg(i);
+                    return chain.proceed();
+                } finally {
+                    inQuickSave.remove();
+                }
+            });
+            module.hook(addBitmap).intercept(chain -> {
+                Bitmap replaced = null;
+                try {
+                    if (Boolean.TRUE.equals(inQuickSave.get())
+                            && config.cameraMode() != Settings.MODE_OFF
+                            && config.cameraJavaFilter()
+                            && chain.getArg(0) instanceof Bitmap src && !src.isRecycled()) {
+                        ParamProbe.CaptureStyle style = probe.peekStyle(3000);
+                        boolean log = quickLogs.incrementAndGet() <= 12;
+                        if (style != null && style.candyParam() != null) {
+                            long t0 = System.currentTimeMillis();
+                            replaced = OuterRenderer.filterBitmap(module, probe.cameraLoader(),
+                                    src, style);
+                            if (log) {
+                                module.log(Log.INFO, TAG, "quick image filtered: " + src.getWidth()
+                                        + "x" + src.getHeight() + " ok=" + (replaced != null)
+                                        + " in " + (System.currentTimeMillis() - t0) + " ms");
                             }
-                            args[1] = ByteBuffer.wrap(filtered);
-                            return chain.proceed(args);
+                        } else if (log) {
+                            module.log(Log.INFO, TAG, "quick image left as it is: no style yet");
                         }
                     }
                 } catch (Throwable t) {
-                    module.log(Log.WARN, TAG, "quick image hook failed, saving it as is: " + t);
+                    module.log(Log.WARN, TAG, "quick image filter failed: " + t);
                 }
-                return chain.proceed();
+                if (replaced == null) {
+                    return chain.proceed();
+                }
+                try {
+                    return chain.proceed(new Object[]{replaced});
+                } finally {
+                    replaced.recycle();
+                }
             });
-            module.log(Log.INFO, TAG, "hooked Storage.A (quick image written right after the shot)");
+            module.log(Log.INFO, TAG, "hooked the quick image save (v7.g + Im.d.e)");
         } catch (Throwable t) {
-            module.log(Log.WARN, TAG, "cannot hook Storage.A (quick image): " + t);
+            module.log(Log.WARN, TAG, "cannot hook the quick image save: " + t);
         }
     }
 
     private final AtomicInteger quickLogs = new AtomicInteger();
-
-    // The quick image with the camera's filter applied, in the same format, or null to leave it.
-    private byte[] filterQuickImage(byte[] file, String path) {
-        boolean jpeg = ReEditInjector.isJpeg(file);
-        if (!jpeg && !ReEditInjector.isHeic(file)) {
-            return null;
-        }
-        boolean log = quickLogs.incrementAndGet() <= 12;
-        int cameraFilter = ReEditInjector.cameraFilterId(file);
-        ParamProbe.CaptureStyle style = probe.peekStyle(6000);
-        if (ReEditInjector.hasEdit(file) || cameraFilter == ReEditInjector.FILTER_STANDARD
-                || style == null || style.candyParam() == null) {
-            if (log) {
-                module.log(Log.INFO, TAG, "quick image left as it is (" + path + ", "
-                        + file.length + " bytes, camera filter " + cameraFilter + ", style="
-                        + (style != null) + ")");
-            }
-            return null;
-        }
-        long t0 = System.currentTimeMillis();
-        OuterRenderer.Result rendered = jpeg
-                ? OuterRenderer.renderJpeg(module, probe.cameraLoader(), file, style, path)
-                : OuterRenderer.render(module, currentApplication(), probe.cameraLoader(), file,
-                style, path);
-        if (rendered == null) {
-            return null;
-        }
-        if (log) {
-            module.log(Log.INFO, TAG, "quick image filtered (" + path + "): " + file.length
-                    + " -> " + rendered.heic().length + " bytes in "
-                    + (System.currentTimeMillis() - t0) + " ms");
-        }
-        return rendered.heic();
-    }
 
     private void pushUiThumb(Bitmap uiThumb) {
         if (uiThumb == null || uiThumb.isRecycled()) {
