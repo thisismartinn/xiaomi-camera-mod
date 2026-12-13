@@ -72,6 +72,7 @@ final class OuterRenderer {
         long t0 = System.currentTimeMillis();
         Bitmap bitmap = null;
         File temp = null;
+        diagSource(module, path + "/heic", unfilteredHeic);
         try {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inMutable = true;
@@ -85,7 +86,9 @@ final class OuterRenderer {
             boolean hasGainmap = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
                     && bitmap.hasGainmap();
 
+            diagBitmap(module, "heic before filter", bitmap);
             applyCandy(cameraLoader, bitmap, style.candyParam(), style.lutBitmaps());
+            diagBitmap(module, "heic after filter", bitmap);
             Bitmap scaled = scaleThumb(bitmap);
             byte[] thumbJpeg = compressThumb(scaled);
 
@@ -131,6 +134,7 @@ final class OuterRenderer {
         }
         long t0 = System.currentTimeMillis();
         Bitmap bitmap = null;
+        diagSource(module, path + "/jpeg", unfilteredJpeg);
         try {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inMutable = true;
@@ -144,7 +148,9 @@ final class OuterRenderer {
             Gainmap gainmap = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
                     && bitmap.hasGainmap() ? bitmap.getGainmap() : null;
 
+            diagBitmap(module, "jpeg before filter", bitmap);
             applyCandy(cameraLoader, bitmap, style.candyParam(), style.lutBitmaps());
+            diagBitmap(module, "jpeg after filter", bitmap);
             if (gainmap != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
                     && !bitmap.hasGainmap()) {
                 bitmap.setGainmap(gainmap);
@@ -172,6 +178,59 @@ final class OuterRenderer {
             if (bitmap != null && !bitmap.isRecycled()) {
                 bitmap.recycle();
             }
+        }
+    }
+
+    // Diagnostic only (0.4.8): one line per render with everything needed to judge resolution,
+    // colour space, HDR gain map and memory use. Never throws.
+    private static void diagSource(XposedModule module, String path, byte[] data) {
+        try {
+            BitmapFactory.Options b = new BitmapFactory.Options();
+            b.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, b);
+            Runtime rt = Runtime.getRuntime();
+            long needMb = (long) b.outWidth * b.outHeight * 4 / (1024 * 1024);
+            module.log(Log.INFO, TAG, "DIAG source [" + path + "]: " + b.outWidth + "x" + b.outHeight
+                    + " mime=" + b.outMimeType + " cs="
+                    + (b.outColorSpace != null ? b.outColorSpace.getName() : "null")
+                    + " bytes=" + data.length + " rgbaNeed=" + needMb + "MB heapMax="
+                    + rt.maxMemory() / (1024 * 1024) + "MB heapUsed="
+                    + (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024) + "MB");
+        } catch (Throwable t) {
+            module.log(Log.WARN, TAG, "DIAG source failed: " + t);
+        }
+    }
+
+    private static void diagBitmap(XposedModule module, String stage, Bitmap bmp) {
+        try {
+            if (bmp == null || bmp.isRecycled()) {
+                return;
+            }
+            StringBuilder sb = new StringBuilder("DIAG bitmap ").append(stage).append(": ")
+                    .append(bmp.getWidth()).append('x').append(bmp.getHeight())
+                    .append(" config=").append(bmp.getConfig()).append(" cs=")
+                    .append(bmp.getColorSpace() != null ? bmp.getColorSpace().getName() : "null")
+                    .append(" hdrHeadroom=");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && bmp.hasGainmap()) {
+                Gainmap g = bmp.getGainmap();
+                Bitmap gc = g.getGainmapContents();
+                float[] max = g.getRatioMax();
+                float[] min = g.getRatioMin();
+                sb.append(" gainmap ").append(gc.getWidth()).append('x').append(gc.getHeight())
+                        .append(" cfg=").append(gc.getConfig())
+                        .append(" ratioMin=").append(min[0]).append(',').append(min[1]).append(',').append(min[2])
+                        .append(" ratioMax=").append(max[0]).append(',').append(max[1]).append(',').append(max[2])
+                        .append(" gamma=").append(g.getGamma()[0])
+                        .append(" fullHdrRatio=").append(g.getDisplayRatioForFullHdr())
+                        .append(" minHdrRatio=").append(g.getMinDisplayRatioForHdrTransition());
+            } else {
+                sb.append(" no-gainmap");
+            }
+            Runtime rt = Runtime.getRuntime();
+            sb.append(" heapUsed=").append((rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)).append("MB");
+            module.log(Log.INFO, TAG, sb.toString());
+        } catch (Throwable t) {
+            module.log(Log.WARN, TAG, "DIAG bitmap failed: " + t);
         }
     }
 

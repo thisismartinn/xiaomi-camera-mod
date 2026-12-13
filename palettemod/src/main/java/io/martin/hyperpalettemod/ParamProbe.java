@@ -190,6 +190,9 @@ final class ParamProbe {
         }
     }
 
+    private final java.util.concurrent.atomic.AtomicInteger paramsLines =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     private void dumpTag(Object tag) throws Exception {
         int camId = -1;
         int genId = -1;
@@ -253,6 +256,25 @@ final class ParamProbe {
                     sb.append(f.getName()).append('=').append(v).append(' ');
                 }
             }
+        }
+        // Diagnostic (0.4.8): the JSON the camera hands to the HAL's render/heifedit plugins
+        // (filterScript, lutNames, isCustomLut, miCamStyle...), to see what the HAL could apply.
+        try {
+            for (Class<?> c = tag.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                try {
+                    Field pf = c.getDeclaredField("mParams");
+                    pf.setAccessible(true);
+                    Object pv = pf.get(tag);
+                    if (pv != null && paramsLines.incrementAndGet() <= 12) {
+                        String js = pv.toString();
+                        module.log(Log.INFO, TAG, "DIAG render params (" + js.length() + " chars): "
+                                + (js.length() > 1500 ? js.substring(0, 1500) + "..." : js));
+                    }
+                    break;
+                } catch (NoSuchFieldException ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
         }
         if (camId > 0 && genId > 0) {
             int mappedGenId = remapEditorFilterId(genId);
