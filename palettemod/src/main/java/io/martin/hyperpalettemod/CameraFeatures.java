@@ -24,6 +24,7 @@ import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.util.Locale;
@@ -182,10 +183,39 @@ final class CameraFeatures {
     // Intercepts TaskDataStorageWriter.writeTo(OutputStream) (v7.j.b in Camera 6.7.000500.0) so
     // the filtered + re-edit HEIC is written to disk on the very first save—before Camera or
     // Gallery ever reads or caches an unfiltered thumbnail or full-screen preview.
+    // Camera's Storage class: n7.M in 6.7.000500, n7.K in 6.7.000710 (n7.M is another class there).
+    private static Method storageMethod(ClassLoader loader, String name, Class<?>... types)
+            throws NoSuchMethodException {
+        for (String cn : new String[]{"n7.M", "n7.K"}) {
+            try {
+                return Class.forName(cn, false, loader).getDeclaredMethod(name, types);
+            } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+            }
+        }
+        throw new NoSuchMethodException("Storage." + name);
+    }
+
     private void installWriterHook(ClassLoader loader) {
         try {
-            Class<?> writer = Class.forName("v7.j", false, loader);
-            Method writeTo = writer.getDeclaredMethod("b", OutputStream.class);
+            Method writeTo = null;
+            for (String cn : new String[]{"v7.j", "Hw.o"}) {   // 6.7.000500 / 6.7.000710
+                try {
+                    for (Method m : Class.forName(cn, false, loader).getDeclaredMethods()) {
+                        Class<?>[] pt = m.getParameterTypes();
+                        if (!Modifier.isStatic(m.getModifiers()) && pt.length == 1
+                                && pt[0] == OutputStream.class) {
+                            writeTo = m;
+                        }
+                    }
+                } catch (ClassNotFoundException ignored) {
+                }
+                if (writeTo != null) {
+                    break;
+                }
+            }
+            if (writeTo == null) {
+                throw new NoSuchMethodException("TaskDataStorageWriter.writeTo(OutputStream)");
+            }
             module.hook(writeTo).intercept(chain -> {
                 int mode = config.cameraMode();
                 Object arg0 = chain.getArg(0);
@@ -214,8 +244,7 @@ final class CameraFeatures {
             module.log(Log.WARN, TAG, "cannot hook TaskDataStorageWriter (v7.j.b): " + t);
         }
         try {
-            Class<?> storage = Class.forName("n7.M", false, loader);
-            Method openOut = storage.getDeclaredMethod("x", String.class, Context.class, Uri.class);
+            Method openOut = storageMethod(loader, "x", String.class, Context.class, Uri.class);
             module.hook(openOut).intercept(chain -> {
                 Object result = chain.proceed();
                 int mode = config.cameraMode();
@@ -233,8 +262,7 @@ final class CameraFeatures {
             module.log(Log.WARN, TAG, "cannot hook Storage.openOutputStream (n7.M.x): " + t);
         }
         try {
-            Class<?> storage = Class.forName("n7.M", false, loader);
-            Method writeBuf = storage.getDeclaredMethod("B", String.class, ByteBuffer.class);
+            Method writeBuf = storageMethod(loader, "B", String.class, ByteBuffer.class);
             module.hook(writeBuf).intercept(chain -> {
                 int mode = config.cameraMode();
                 Object pathObj = chain.getArg(0);
@@ -261,13 +289,16 @@ final class CameraFeatures {
             module.log(Log.WARN, TAG, "cannot hook Storage.writeByteBuffer (n7.M.B): " + t);
         }
         try {
-            Class<?> storage = Class.forName("n7.M", false, loader);
             Method saveJ = null;
-            for (Method m : storage.getDeclaredMethods()) {
-                Class<?>[] p = m.getParameterTypes();
-                if (m.getName().equals("J") && p.length == 9 && p[3] == ByteBuffer.class) {
-                    saveJ = m;
-                    break;
+            for (String cn : new String[]{"n7.M", "n7.K"}) {
+                try {
+                    for (Method m : Class.forName(cn, false, loader).getDeclaredMethods()) {
+                        Class<?>[] p = m.getParameterTypes();
+                        if (m.getName().equals("J") && p.length == 9 && p[3] == ByteBuffer.class) {
+                            saveJ = m;
+                        }
+                    }
+                } catch (ClassNotFoundException ignored) {
                 }
             }
             if (saveJ == null) {
@@ -309,13 +340,23 @@ final class CameraFeatures {
     // round thumbnail circle shows our CandySDK-rendered filtered thumbnail right after shutter.
     private void installThumbnailHook(ClassLoader loader) {
         try {
-            Class<?> fragClass = Class.forName("A4.v1", false, loader);
+            Class<?> fragClass = null;
             Method updateThumb = null;
-            for (Method m : fragClass.getDeclaredMethods()) {
-                Class<?>[] p = m.getParameterTypes();
-                if (m.getName().equals("v0") && p.length == 4
-                        && p[1] == boolean.class && p[2] == int.class && p[3] == boolean.class) {
-                    updateThumb = m;
+            for (String cn : new String[]{"A4.v1", "A4.q1"}) {   // 6.7.000500 / 6.7.000710
+                try {
+                    Class<?> c = Class.forName(cn, false, loader);
+                    for (Method m : c.getDeclaredMethods()) {
+                        Class<?>[] p = m.getParameterTypes();
+                        if (m.getName().equals("v0") && p.length == 4
+                                && p[1] == boolean.class && p[2] == int.class
+                                && p[3] == boolean.class) {
+                            updateThumb = m;
+                            fragClass = c;
+                        }
+                    }
+                } catch (ClassNotFoundException ignored) {
+                }
+                if (updateThumb != null) {
                     break;
                 }
             }
