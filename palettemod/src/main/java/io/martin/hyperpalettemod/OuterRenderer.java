@@ -183,6 +183,43 @@ final class OuterRenderer {
 
     // Diagnostic only (0.4.8): one line per render with everything needed to judge resolution,
     // colour space, HDR gain map and memory use. Never throws.
+    // The portrait's raw image (a JPEG) with the look applied, for the Blur screen to render from.
+    // Returns null when it cannot be done; the camera's raw image is then kept.
+    static byte[] filterRawJpeg(XposedModule module, ClassLoader cameraLoader, byte[] rawJpeg,
+                                ParamProbe.CaptureStyle style) {
+        if (cameraLoader == null || rawJpeg == null || style == null || style.candyParam() == null) {
+            return null;
+        }
+        long t0 = System.currentTimeMillis();
+        Bitmap bitmap = null;
+        try {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inMutable = true;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            bitmap = BitmapFactory.decodeByteArray(rawJpeg, 0, rawJpeg.length, opts);
+            if (bitmap == null) {
+                return null;
+            }
+            applyCandy(cameraLoader, bitmap, style.candyParam(), style.lutBitmaps());
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(rawJpeg.length);
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, OUTER_QUALITY, out)) {
+                return null;
+            }
+            byte[] encoded = ReEditInjector.withHeadersOf(rawJpeg, out.toByteArray());
+            module.log(Log.INFO, TAG, "portrait raw image filtered: " + bitmap.getWidth() + "x"
+                    + bitmap.getHeight() + ", " + rawJpeg.length + " -> " + encoded.length
+                    + " bytes in " + (System.currentTimeMillis() - t0) + "ms");
+            return encoded;
+        } catch (Throwable t) {
+            module.log(Log.WARN, TAG, "portrait raw image not filtered: " + t);
+            return null;
+        } finally {
+            if (bitmap != null && !bitmap.isRecycled()) {
+                bitmap.recycle();
+            }
+        }
+    }
+
     private static void diagSource(XposedModule module, String path, byte[] data) {
         try {
             BitmapFactory.Options b = new BitmapFactory.Options();

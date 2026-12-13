@@ -559,9 +559,12 @@ final class CameraFeatures {
                     outerRendered = true;
                 }
             }
+            final ParamProbe.CaptureStyle rawStyle = outerRendered ? style : null;
             byte[] injected = jpeg
                     ? ReEditInjector.injectJpeg(outer, file, thumbJpeg, filter, progress,
-                    nativeStyle, styleAdjust)
+                    nativeStyle, styleAdjust, rawStyle == null ? null
+                            : raw -> OuterRenderer.filterRawJpeg(module, probe.cameraLoader(),
+                            raw, rawStyle))
                     : ReEditInjector.inject(outer, file, extraExif, filter, progress,
                     nativeStyle, styleAdjust);
             if (injected != null && logged.compareAndSet(false, true)) {

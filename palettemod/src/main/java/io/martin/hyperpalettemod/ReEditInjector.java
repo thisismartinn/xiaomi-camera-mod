@@ -935,6 +935,16 @@ final class ReEditInjector {
     static byte[] injectJpeg(byte[] outerJpeg, byte[] sourceJpeg, byte[] filteredThumbJpeg,
                              int editorFilterId, int progress, boolean nativeStyle,
                              String styleAdjust) throws IOException {
+        return injectJpeg(outerJpeg, sourceJpeg, filteredThumbJpeg, editorFilterId, progress,
+                nativeStyle, styleAdjust, null);
+    }
+
+    // rawFilter, when given, is called with the portrait's raw image (the JPEG the Blur screen
+    // renders from) and returns the same picture with the photo's look applied, or null to keep it.
+    static byte[] injectJpeg(byte[] outerJpeg, byte[] sourceJpeg, byte[] filteredThumbJpeg,
+                             int editorFilterId, int progress, boolean nativeStyle,
+                             String styleAdjust, java.util.function.UnaryOperator<byte[]> rawFilter)
+            throws IOException {
         if (!isJpeg(outerJpeg) || !isJpeg(sourceJpeg)) {
             throw new IOException("not a JPEG");
         }
@@ -1027,6 +1037,25 @@ final class ReEditInjector {
             if (portraitXmp != null && trailerLength > 0 && trailerLength < sourceJpeg.length) {
                 trailer = Arrays.copyOfRange(sourceJpeg, sourceJpeg.length - trailerLength,
                         sourceJpeg.length);
+                int rawLength = portraitRawLength(srcText);
+                if (rawFilter != null && rawLength > 4 && rawLength < trailer.length
+                        && isJpeg(Arrays.copyOfRange(trailer, 0, 4))) {
+                    byte[] filteredRaw = null;
+                    try {
+                        filteredRaw = rawFilter.apply(Arrays.copyOfRange(trailer, 0, rawLength));
+                    } catch (RuntimeException e) {
+                        // keep the camera's raw image
+                    }
+                    if (filteredRaw != null && isJpeg(filteredRaw)) {
+                        byte[] joined = new byte[filteredRaw.length + trailer.length - rawLength];
+                        System.arraycopy(filteredRaw, 0, joined, 0, filteredRaw.length);
+                        System.arraycopy(trailer, rawLength, joined, filteredRaw.length,
+                                trailer.length - rawLength);
+                        trailer = joined;
+                        portraitXmp = portraitXmp.replaceAll(
+                                "rawlength=(&quot;|\")\\d+", "rawlength=$1" + filteredRaw.length);
+                    }
+                }
             }
         }
         byte[] xmpBody = baseXmp != null
@@ -1170,6 +1199,56 @@ final class ReEditInjector {
         } catch (NumberFormatException e) {
             return 0;
         }
+    }
+
+    private static int portraitRawLength(String xmp) {
+        java.util.regex.Matcher raw = java.util.regex.Pattern
+                .compile("rawlength=(?:&quot;|\")(\\d+)").matcher(xmp);
+        try {
+            return raw.find() ? Integer.parseInt(raw.group(1)) : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    // The encoded picture with the original's Exif, ICC and Xiaomi APP segments in front, so the
+    // orientation and colour space the Blur screen expects stay as the camera wrote them.
+    static byte[] withHeadersOf(byte[] original, byte[] encoded) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(encoded.length + 4096);
+        out.write(0xFF);
+        out.write(0xD8);
+        int pos = 2;
+        while (pos + 4 <= original.length && (original[pos] & 0xFF) == 0xFF) {
+            int marker = original[pos + 1] & 0xFF;
+            if (marker == 0xDA || marker == 0xD9) {
+                break;
+            }
+            int len = ((original[pos + 2] & 0xFF) << 8) | (original[pos + 3] & 0xFF);
+            if (len < 2 || pos + 2 + len > original.length) {
+                break;
+            }
+            if (marker == 0xE1 || marker == 0xE2 || marker == 0xE3 || marker == 0xE4) {
+                out.write(original, pos, 2 + len);
+            }
+            pos += 2 + len;
+        }
+        pos = 2;
+        while (pos + 4 <= encoded.length && (encoded[pos] & 0xFF) == 0xFF) {
+            int marker = encoded[pos + 1] & 0xFF;
+            if (marker == 0xDA) {
+                break;
+            }
+            int len = ((encoded[pos + 2] & 0xFF) << 8) | (encoded[pos + 3] & 0xFF);
+            if (len < 2 || pos + 2 + len > encoded.length) {
+                break;
+            }
+            if (!(marker >= 0xE0 && marker <= 0xEF)) {
+                break;
+            }
+            pos += 2 + len;
+        }
+        out.write(encoded, pos, encoded.length - pos);
+        return out.toByteArray();
     }
 
     private static byte[] addPortraitXmp(byte[] xmpBody, String descriptions) throws IOException {
